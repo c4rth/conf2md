@@ -8,6 +8,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// Supported Markdown flavors.
+const (
+	MarkdownPymdownx = "pymdownx"
+	MarkdownGFM      = "gfm"
+)
+
 type CmdLineArgs struct {
 	Space          string
 	Page           string
@@ -17,7 +23,7 @@ type CmdLineArgs struct {
 	ConfluenceApi  string
 	ExportChildren bool
 	Local          bool
-	Mkdocs         bool
+	Markdown       string
 	DebugLevel     string
 	Timeout        time.Duration
 }
@@ -26,6 +32,9 @@ func (args *CmdLineArgs) Validate() error {
 	log.Info().Interface("args", args).Msg("validating command line arguments")
 	if err := args.ValidateDebugLevel(); err != nil {
 		return err
+	}
+	if args.Markdown != "" && args.Markdown != MarkdownPymdownx && args.Markdown != MarkdownGFM {
+		return fmt.Errorf("markdown must be '%s' or '%s', got %q", MarkdownPymdownx, MarkdownGFM, args.Markdown)
 	}
 	if args.Page == "" {
 		return fmt.Errorf("page is required")

@@ -1,6 +1,19 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/spf13/viper"
+)
+
+func TestResolveArgsTrimsTrailingSlashesFromURL(t *testing.T) {
+	settings := viper.New()
+	settings.Set("url", "https://confluence.example.com/wiki///")
+
+	if got, want := resolveArgs(settings).ConfluenceUrl, "https://confluence.example.com/wiki"; got != want {
+		t.Errorf("ConfluenceUrl = %q, want %q", got, want)
+	}
+}
 
 func TestDebugFlagAcceptsLevelParameter(t *testing.T) {
 	for _, name := range []string{"--debug", "-d"} {

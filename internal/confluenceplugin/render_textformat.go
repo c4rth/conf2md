@@ -6,15 +6,18 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"golang.org/x/net/html"
+
+	"conf2md/internal/flavor"
 )
 
 // TextFormatTag maps inline formatting tags to the Markdown delimiter wrapped around their content.
+// Flavor-specific tags (span highlight, sub, sup) are resolved through the flavor instead.
 var TextFormatTag = map[string]string{
-	"pre":  "`",
-	"span": "==",
-	"u":    "ins",
-	"sub":    "~",
-	"sup":    "^",
+	"pre":    "`",
+	"span":   "",
+	"u":      "ins",
+	"sub":    "",
+	"sup":    "",
 	"strong": "**",
 	"b":      "**",
 	"em":     "_",
@@ -34,11 +37,22 @@ func (cp *confluencePlugin) renderTextFormatting(ctx converter.Context, w conver
 		return cp.renderPreCode(ctx, w, node)
 	case "span":
 		return cp.renderSpan(ctx, w, node)
+	case "sub":
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Subscript())
+	case "sup":
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Superscript())
 	case "u":
 		return cp.renderTextWithTag(ctx, w, node, TextFormatTag[name])
 	default:
 		return cp.renderTextWithDelimiter(ctx, w, node, TextFormatTag[name])
 	}
+}
+
+func (cp *confluencePlugin) renderWrapped(ctx converter.Context, w converter.Writer, node *html.Node, d flavor.Delimiters) converter.RenderStatus {
+	WriteString(w, d.Open)
+	ctx.RenderChildNodes(ctx, w, node)
+	WriteString(w, d.Close)
+	return converter.RenderSuccess
 }
 
 func (cp *confluencePlugin) renderTextWithTag(ctx converter.Context, w converter.Writer, node *html.Node, tag string) converter.RenderStatus {
@@ -69,12 +83,8 @@ func (cp *confluencePlugin) renderPreCode(ctx converter.Context, w converter.Wri
 func (cp *confluencePlugin) renderSpan(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	style := dom.GetAttributeOr(node, "style", "")
 	if strings.Contains(style, "background-color:") {
-		return cp.renderTextWithDelimiter(ctx, w, node, "==")
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Highlight())
 	}
-	if strings.Contains(style, "color:") && !strings.Contains(style, "color:var(--ds-text, #172b4d") {
-		return cp.renderTextWithDelimiter(ctx, w, node, "==")
-	}
-
 	ctx.RenderChildNodes(ctx, w, node)
 	return converter.RenderSuccess
 }

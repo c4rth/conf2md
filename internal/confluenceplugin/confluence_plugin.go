@@ -8,6 +8,8 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/net/html"
+
+	"conf2md/internal/flavor"
 )
 
 const (
@@ -16,11 +18,12 @@ const (
 )
 
 type confluencePlugin struct {
-}
+	flavor flavor.Flavor}
 
-func NewConfluencePlugin() converter.Plugin {
-	plugin := &confluencePlugin{}
-	return plugin
+// NewConfluencePlugin returns the plugin rendering Confluence nodes for the given
+// Markdown flavor ("gfm" or, by default, "pymdownx").
+func NewConfluencePlugin(flavorName string) converter.Plugin {
+	return &confluencePlugin{flavor: flavor.New(flavorName)}
 }
 
 func (cp *confluencePlugin) Name() string {

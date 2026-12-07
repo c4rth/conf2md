@@ -27,17 +27,15 @@ func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) 
 	if err != nil {
 		return err
 	}
-	if args.Mkdocs {
-		mkDocsYaml, err := mkDoc.GenerateMkDocs()
-		if err != nil {
-			return fmt.Errorf("generating MkDocs configuration: %w", err)
-		}
-		mkDocsFile := filepath.Join(args.OutputDir, "mkdocs.yml")
-		if err := storage.WriteFile(mkDocsFile, []byte(mkDocsYaml)); err != nil {
-			return fmt.Errorf("writing 'mkdocs.yml' to '%s': %w", mkDocsFile, err)
-		}
-		log.Info().Msgf("file 'mkdocs.yml' written to: %s", mkDocsFile)
+	mkDocsYaml, err := mkDoc.GenerateMkDocs()
+	if err != nil {
+		return fmt.Errorf("generating MkDocs configuration: %w", err)
 	}
+	mkDocsFile := filepath.Join(args.OutputDir, "mkdocs.yml")
+	if err := storage.WriteFile(mkDocsFile, []byte(mkDocsYaml)); err != nil {
+		return fmt.Errorf("writing 'mkdocs.yml' to '%s': %w", mkDocsFile, err)
+	}
+	log.Info().Msgf("file 'mkdocs.yml' written to: %s", mkDocsFile)
 	end := time.Now()
 	log.Info().Msgf("conversion took: %s", end.Sub(start))
 	return nil
@@ -52,7 +50,7 @@ func convertLocal(args *config.CmdLineArgs, mkDoc *mkdocs.MkDoc) error {
 		return fmt.Errorf("opening file '%s': %w", fileFullPath, err)
 	}
 	// convert
-	md, err := convertConfluenceToMarkdown(string(content))
+	md, err := convertConfluenceToMarkdownFlavor(string(content), args.Markdown)
 	if err != nil {
 		return fmt.Errorf("converting local file '%s' to Markdown: %w", fileFullPath, err)
 	}

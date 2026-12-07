@@ -1,6 +1,18 @@
 # conf2md
 
 ## Build and test
+
+If `proxy.golang.org` returns HTTP 403, let Go fall back to fetching modules
+directly from their source repositories:
+
+```powershell
+$env:GOPROXY = 'https://proxy.golang.org|direct'
+```
+
+```sh
+export GOPROXY='https://proxy.golang.org|direct'
+```
+
 ```sh
 go test ./...
 go build -trimpath -ldflags='-s -w' -o bin/conf2md ./cmd/conf2md
@@ -24,12 +36,12 @@ This requires the local fixtures in `tests/gliffy/` and overwrites their
 
 ### Regenerate emoji.json
 
-`internal/confluenceplugin/emoji.json` is the `emoji` dictionary from the
+`internal/emoji/emoji.json` is the `emoji` dictionary from the
 [pymdown-extensions Emojione database](https://github.com/facelessuser/pymdown-extensions/blob/main/pymdownx/emoji1_db.py).
 To download it again and overwrite `emoji.json` (requires network access):
 
 ```sh
-go test -tags emojigen ./internal/confluenceplugin -run '^TestGenerateEmojiMap$' -count=1 -v
+go test -tags emojigen ./internal/emoji -run '^TestGenerateEmojiMap$' -count=1 -v
 ```
 
 ## Confluence
@@ -54,9 +66,17 @@ override environment/config values.
 | `token` | `CONF2MD_TOKEN` | empty |
 | `children` | `CONF2MD_CHILDREN` | `true` |
 | `local` | `CONF2MD_LOCAL` | `false` |
-| `mkdocs` | `CONF2MD_MKDOCS` | `true` |
+| `markdown` | `CONF2MD_MARKDOWN` | `pymdownx` (or `gfm`) |
 | `debug` | `CONF2MD_DEBUG` | disabled (`debug` or `trace`) |
 | `timeout` | `CONF2MD_TIMEOUT` | `2m` |
+
+The converter always generates `mkdocs.yml`.
+
+`markdown` (`-m`) selects the Markdown flavor. `pymdownx` (default) uses
+pymdown-extensions syntax (`!!!`/`???` admonitions, `=== "tab"`, `==highlight==`,
+`~sub~`, `^sup^`, `{: style}` image sizes). `gfm` uses GitHub Flavored Markdown:
+alerts (`> [!NOTE]`), `<details>` for collapsible content, bold titles instead
+of tabs, and `<mark>`, `<sub>`, `<sup>` and `<img>` HTML tags.
 
 `timeout` limits each Confluence HTTP request, including downloading the
 response body. It accepts Go durations such as `30s` or `5m`; `0` disables it.
@@ -108,9 +128,9 @@ https://id.atlassian.com/manage-profile/security/api-tokens
 ### Install
 
 ```
-python3 -m venv ./py-mkdocs   
+uv venv ./py-mkdocs
 source ./py-mkdocs/bin/activate
-python3 -m pip install zensical mkdocs mkdocs-techdocs-core mkdocs-section-index mkdocs-git-revision-date-localized-plugin zensical
+uv pip install zensical mkdocs mkdocs-techdocs-core mkdocs-section-index mkdocs-git-revision-date-localized-plugin zensical
 ```
 
 ### View

@@ -3,6 +3,7 @@ package confluenceplugin
 import (
 	"strings"
 
+	"conf2md/internal/emoji"
 	"conf2md/internal/storage"
 
 	"github.com/JohannesKaufmann/dom"
@@ -10,13 +11,12 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"golang.org/x/net/html"
-	
 )
 
 func (cp *confluencePlugin) renderAcEmoticon(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	emojiId, found := dom.GetAttribute(node, "ac:emoji-id")
 	if found {
-		emoji := GetEmoji(emojiId)
+		emoji := emoji.Get(emojiId)
 		if emoji != "" {
 			WriteString(w, emoji+" ")
 		}
@@ -37,24 +37,9 @@ func (cp *confluencePlugin) renderAcImage(ctx converter.Context, w converter.Wri
 	title := dom.GetAttributeOr(node, "ac:title", "")
 	width := dom.GetAttributeOr(node, "ac:width", "")
 	height := dom.GetAttributeOr(node, "ac:height", "")
-	stylePart := ""
-	if width != "" || height != "" {
-		stylePart = "{: style=\""
-		if width != "" {
-			stylePart += "width: " + width + "px;"
-		}
-		if height != "" {
-			stylePart += "height: " + height + "px;"
-		}
-		stylePart += "\"}"
-	}
-	if title != "" {
-		title = " \"" + title + "\""
-	}
-	WriteString(w, "!["+altName+"]"+"(attachments/"+src+title+")"+stylePart)
+	cp.flavor.WriteImage(w, altName, src, title, width, height)
 	return converter.RenderSuccess
 }
-
 
 func (cp *confluencePlugin) renderAcLink(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	// attachment
@@ -81,8 +66,9 @@ func (cp *confluencePlugin) renderAcLink(ctx converter.Context, w converter.Writ
 		})
 		link := title
 		if bodyLink != nil {
-			link = bodyLink.Data
+			link = strings.TrimSpace(dom.CollectText(bodyLink))
 		}
+		title = storage.SanitizeFilename(title)
 		WriteString(w, "["+link+"]("+title+anchor+")")
 		return converter.RenderSuccess
 	}
@@ -102,7 +88,7 @@ func (cp *confluencePlugin) renderAcLink(ctx converter.Context, w converter.Writ
 		})
 		link := ""
 		if bodyLink != nil {
-			link = bodyLink.Data
+			link = strings.TrimSpace(dom.CollectText(bodyLink))
 		}
 		WriteString(w, "["+link+"]("+"#"+strings.ReplaceAll(anchor, " ", "-")+")")
 		return converter.RenderSuccess

@@ -30,6 +30,22 @@ func TestConvertConfluenceToMarkdownBytes(t *testing.T) {
 	}
 }
 
+func TestConvertConfluenceToMarkdownKeepsLinksAfterSelfClosingTags(t *testing.T) {
+	input := `<p><ac:link><ri:page ri:content-title="First" />
+<ac:plain-text-link-body><![CDATA[  First link ]]></ac:plain-text-link-body></ac:link>
+<ac:emoticon ac:name="x" /> <ac:link><ri:page ri:content-title="Second" />
+<ac:plain-text-link-body><![CDATA[Second link ?]]></ac:plain-text-link-body></ac:link></p>`
+	got, err := convertConfluenceToMarkdown(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[First link](first)", "[Second link ?](second)"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("Markdown = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
 func TestConvertConfluenceSectionColumnsToMarkdownTable(t *testing.T) {
 	input := `<ac:structured-macro ac:name="section"><ac:rich-text-body>
 		<ac:structured-macro ac:name="column"><ac:rich-text-body><p>First | column</p></ac:rich-text-body></ac:structured-macro>
@@ -576,6 +592,35 @@ func TestConvertConfluenceToMarkdownTextFormatting(t *testing.T) {
 			}
 			if string(got) != tt.want {
 				t.Errorf("convertConfluenceToMarkdown(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConvertConfluenceToMarkdownGFM(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"alert", `<ac:structured-macro ac:name="warning"><ac:rich-text-body><p>Careful</p></ac:rich-text-body></ac:structured-macro>`, "> [!WARNING]\n> Careful"},
+		{"alert title", `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Heads up</ac:parameter><ac:rich-text-body><p>Body</p></ac:rich-text-body></ac:structured-macro>`, "> [!NOTE]\n> **Heads up**\n>\n> Body"},
+		{"expand", `<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">More</ac:parameter><ac:rich-text-body><p>Hidden</p></ac:rich-text-body></ac:structured-macro>`, "<details>\n<summary>More</summary>\n\nHidden\n\n</details>"},
+		{"panel", `<ac:structured-macro ac:name="panel"><ac:rich-text-body><p>Quoted</p></ac:rich-text-body></ac:structured-macro>`, "> Quoted"},
+		{"tab", `<ac:structured-macro ac:name="tab-pane"><ac:parameter ac:name="name">First</ac:parameter><ac:rich-text-body><p>Content</p></ac:rich-text-body></ac:structured-macro>`, "**First**\n\nContent"},
+		{"sub", "<p>H<sub>2</sub>O</p>", "H<sub>2</sub>O"},
+		{"sup", "<p>x<sup>2</sup></p>", "x<sup>2</sup>"},
+		{"highlight", `<p><span style="background-color: yellow;">x</span></p>`, "<mark>x</mark>"},
+		{"image size", `<ac:image ac:width="100"><ri:attachment ri:filename="a.png"/></ac:image>`, `<img src="attachments/a.png" alt="" width="100">`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := convertConfluenceToMarkdownFlavor(tt.input, "gfm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(string(got)) != tt.want {
+				t.Errorf("gfm conversion of %q = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}

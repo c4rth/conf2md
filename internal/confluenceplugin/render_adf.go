@@ -60,7 +60,7 @@ func (cp *confluencePlugin) renderAdfPanel(ctx converter.Context, w converter.Wr
 		if panelType == "" {
 			panelType = "info"
 		}
-		writeAdmonition(ctx, w, panelType, " ", false, adfContent)
+		cp.flavor.WriteAdmonition(ctx, w, panelType, " ", false, adfContent)
 	}
 	return converter.RenderSuccess
 }
@@ -123,11 +123,11 @@ func (cp *confluencePlugin) renderAdfMultiBodiedExtension(ctx converter.Context,
 
 	for i, tab := range tabsTitle {
 		title := getAdfParameterKey(tab, "title")
-		WriteString(w, "\n=== \""+title+"\"\n")
+		var tabContent *html.Node
 		if i < len(tabsContent) {
-			writeIndentedNode(ctx, w, tabsContent[i])
-			WriteString(w, "\n")
+			tabContent = tabsContent[i]
 		}
+		cp.flavor.WriteTab(ctx, w, title, title, tabContent)
 	}
 	return converter.RenderSuccess
 }

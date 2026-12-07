@@ -56,7 +56,7 @@ func uniqueChildPageNames(children []goconfluence.Results) []string {
 }
 
 func (c *Crawler) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
-	md, err := convertConfluenceToMarkdown(content.Body.Storage.Value)
+	md, err := convertConfluenceToMarkdownFlavor(content.Body.Storage.Value, c.args.Markdown)
 	if err != nil {
 		return nil, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
 	}

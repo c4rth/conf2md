@@ -76,12 +76,12 @@ func resolveArgs(settings *viper.Viper) config.CmdLineArgs {
 		Space:          settings.GetString("space"),
 		Page:           settings.GetString("page"),
 		OutputDir:      settings.GetString("output"),
-		ConfluenceUrl:  settings.GetString("url"),
+		ConfluenceUrl:  strings.TrimRight(settings.GetString("url"), "/"),
 		ConfluenceApi:  settings.GetString("api"),
 		Token:          settings.GetString("token"),
 		ExportChildren: settings.GetBool("children"),
 		Local:          settings.GetBool("local"),
-		Mkdocs:         settings.GetBool("mkdocs"),
+		Markdown:       strings.ToLower(strings.TrimSpace(settings.GetString("markdown"))),
 		DebugLevel:     config.NormalizeDebugLevel(settings.GetString("debug")),
 		Timeout:        settings.GetDuration("timeout"),
 	}
@@ -131,7 +131,7 @@ func newRootCommand() *cobra.Command {
 	command.Flags().StringVarP(&args.Token, "token", "t", "", "Confluence API token (env: CONF2MD_TOKEN)")
 	command.Flags().BoolVarP(&args.ExportChildren, "children", "c", true, "export child pages (default: true, env: CONF2MD_CHILDREN)")
 	command.Flags().BoolVarP(&args.Local, "local", "l", false, "use local mode (env: CONF2MD_LOCAL)")
-	command.Flags().BoolVarP(&args.Mkdocs, "mkdocs", "m", true, "generate mkdocs.yml (default: true, env: CONF2MD_MKDOCS)")
+	command.Flags().StringVarP(&args.Markdown, "markdown", "m", config.MarkdownPymdownx, "Markdown flavor: pymdownx or gfm (default: pymdownx, env: CONF2MD_MARKDOWN)")
 	command.Flags().StringVarP(&args.DebugLevel, "debug", "d", "", "set logging level to debug (default) or trace (env: CONF2MD_DEBUG)")
 	command.Flags().DurationVar(&args.Timeout, "timeout", goconfluence.DefaultTimeout, "maximum duration of each Confluence HTTP request, 0 disables it (default: "+goconfluence.DefaultTimeout.String()+", env: CONF2MD_TIMEOUT)")
 	cobra.CheckErr(settings.BindPFlags(command.Flags()))

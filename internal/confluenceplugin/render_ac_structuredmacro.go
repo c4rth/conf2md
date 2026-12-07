@@ -21,38 +21,40 @@ func (cp *confluencePlugin) renderAcStructuredMacro(ctx converter.Context, w con
 	if found {
 		switch acName {
 		case "info", "warning", "note", "tip", "success", "error":
-			return renderMacroAdmonition(ctx, w, node, acName)
+			return cp.renderMacroAdmonition(ctx, w, node, acName)
 		case "anchor":
-			return renderMacroAnchor(w, node)
+			return cp.renderMacroAnchor(w, node)
 		case "excerpt":
-			return renderMacroExcerpt(ctx, w, node)
+			return cp.renderMacroExcerpt(ctx, w, node)
 		case "status":
-			return renderMacroStatus(w, node)
+			return cp.renderMacroStatus(w, node)
 		case "code":
-			return renderMacroCode(w, node)
+			return cp.renderMacroCode(w, node)
 		case "expand":
-			return renderMacroExpand(ctx, w, node)
+			return cp.renderMacroExpand(ctx, w, node)
 		case "gliffy":
-			return renderMacroGliffy(w, node)
+			return cp.renderMacroGliffy(w, node)
 		case "sp-infobulle":
-			return renderMacroSpInfobulle(w, node)
+			return cp.renderMacroSpInfobulle(w, node)
 		case "toc":
-			return renderMacroToc(acName)
+			return cp.renderMacroToc(acName)
 		case "underconstruction":
-			return renderMacroUnderConstruction(ctx, w, node, acName)
+			return cp.renderMacroUnderConstruction(ctx, w, node, acName)
 		case "view-file":
-			return renderMacroViewFile(w, node)
+			return cp.renderMacroViewFile(w, node)
 		case "tabs-group":
-			return renderMacroTabsGroup(acName)
+			return cp.renderMacroTabsGroup(acName)
 		case "tab-pane", "horizontal-nav-item":
-			return renderMacroTabNav(ctx, w, node)
+			return cp.renderMacroTabNav(ctx, w, node)
 		case "panel":
-			return renderMacroPanel(ctx, w, node)
+			return cp.renderMacroPanel(ctx, w, node)
 		case "section":
-			return renderMacroSection(ctx, w, node)
+			return cp.renderMacroSection(ctx, w, node)
+		case "details":
+			return cp.renderMacroDetails(ctx, w, node)
 		default:
 			if strings.Contains(acName, "nav-grou") {
-				return renderMacroTabsGroup(acName)
+				return cp.renderMacroTabsGroup(acName)
 			}
 			log.Warn().Str("name", acName).Msg("unknown macro")
 		}
@@ -60,52 +62,23 @@ func (cp *confluencePlugin) renderAcStructuredMacro(ctx converter.Context, w con
 	return converter.RenderSuccess
 }
 
-func renderMacroAnchor(w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroAnchor(w converter.Writer, node *html.Node) converter.RenderStatus {
 	id := getAcParameterText(node, "id")
 	WriteString(w, "<a id=\""+id+"\"></a>")
 	return converter.RenderSuccess
 }
 
-func writeIndentedNode(ctx converter.Context, w converter.Writer, node *html.Node) {
-	if node != nil {
-		var body bytes.Buffer
-		ctx.RenderNodes(ctx, &body, node)
-		content := strings.Trim(body.String(), "\n")
-		if content != "" {
-			WriteString(w, "    "+strings.ReplaceAll(content, "\n", "\n    "))
-		} else {
-			log.Error().Msg("no content found for indented child node")
-		}
-	}
-}
-
-func writeAdmonition(ctx converter.Context, w converter.Writer, acName, title string, collapsed bool, richTextNode *html.Node) {
-	if collapsed {
-		WriteString(w, "\n???")
-	} else {
-		WriteString(w, "\n!!!")
-	}
-	WriteString(w, " "+acName)
-	if strings.TrimSpace(title) != "" {
-		WriteString(w, " \""+strings.TrimSpace(title)+"\"\n")
-	} else {
-		WriteString(w, " \""+strings.ToUpper(acName[0:1])+acName[1:]+"\"\n")
-	}
-	writeIndentedNode(ctx, w, richTextNode)
-	WriteString(w, "\n\n")
-}
-
-func renderMacroAdmonition(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroAdmonition(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
 	title := getAcParameterText(node, "title")
 	collapsed := getAcParameterText(node, "collapse") == "true"
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
-	writeAdmonition(ctx, w, acName, title, collapsed, richTextNode)
+	cp.flavor.WriteAdmonition(ctx, w, acName, title, collapsed, richTextNode)
 	return converter.RenderSuccess
 }
 
-func renderMacroCode(w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroCode(w converter.Writer, node *html.Node) converter.RenderStatus {
 	title := getAcParameterText(node, "title")
 	language := getAcParameterText(node, "language")
 	collapsed := getAcParameterText(node, "collapse") == "true"
@@ -121,15 +94,9 @@ func renderMacroCode(w converter.Writer, node *html.Node) converter.RenderStatus
 		if title == "" {
 			title = "Code"
 		}
-		WriteString(w, "??? code \""+title+"\"\n")
-		WriteString(w, "    ```"+language+"\n")
-		if content != "" {
-			content = strings.ReplaceAll(content, "\\n", "\n")
-			content = strings.ReplaceAll(content, "<br/>", "\n")
-			content = strings.ReplaceAll(content, "\n", "\n    ")
-			WriteString(w, "    "+content)
-		}
-		WriteString(w, "\n    ```")
+		content = strings.ReplaceAll(content, "\\n", "\n")
+		content = strings.ReplaceAll(content, "<br/>", "\n")
+		cp.flavor.WriteCollapsedCode(w, title, language, content)
 	} else {
 		if title != "" {
 			WriteString(w, "**"+title+"**\n\n")
@@ -141,19 +108,19 @@ func renderMacroCode(w converter.Writer, node *html.Node) converter.RenderStatus
 	return converter.RenderSuccess
 }
 
-func renderMacroGliffy(w converter.Writer, node *html.Node) converter.RenderStatus {
+func(cp *confluencePlugin) renderMacroGliffy(w converter.Writer, node *html.Node) converter.RenderStatus {
 	alt := getAcParameterText(node, "displayName")
 	src := storage.SanitizeFilename(getAcParameterText(node, "name"))
 	WriteString(w, "!["+alt+"]"+"(attachments/"+src+".png)")
 	return converter.RenderSuccess
 }
 
-func renderMacroUnderConstruction(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroUnderConstruction(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
 	WriteString(w, "\n")
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
-	writeAdmonition(ctx, w, acName, "This page is under construction", false, richTextNode)
+	cp.flavor.WriteAdmonition(ctx, w, acName, "This page is under construction", false, richTextNode)
 	return converter.RenderSuccess
 }
 
@@ -176,7 +143,7 @@ func getBackgroundColor(color string) string {
 	}
 }
 
-func renderMacroViewFile(w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroViewFile(w converter.Writer, node *html.Node) converter.RenderStatus {
 	name := getAcParameterText(node, "name")
 	if name != "" {
 		attachmentNode := dom.FindFirstNode(node, func(n *html.Node) bool {
@@ -190,7 +157,7 @@ func renderMacroViewFile(w converter.Writer, node *html.Node) converter.RenderSt
 	return converter.RenderSuccess
 }
 
-func renderMacroSpInfobulle(w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroSpInfobulle(w converter.Writer, node *html.Node) converter.RenderStatus {
 	background := getAcParameterText(node, "Background")
 	term := getAcParameterText(node, "Term")
 	description := getAcParameterText(node, "Description")
@@ -198,35 +165,32 @@ func renderMacroSpInfobulle(w converter.Writer, node *html.Node) converter.Rende
 	return converter.RenderSuccess
 }
 
-func renderMacroTabsGroup(acName string) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroTabsGroup(acName string) converter.RenderStatus {
 	return converter.RenderTryNext
 }
 
-func renderMacroExpand(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroExpand(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	title := getAcParameterText(node, "title")
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
 	if richTextNode != nil {
-		writeAdmonition(ctx, w, "question", title, true, richTextNode)
+		cp.flavor.WriteAdmonition(ctx, w, "question", title, true, richTextNode)
 	}
 	return converter.RenderSuccess
 }
 
-func renderMacroExcerpt(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroExcerpt(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	hidden := getAcParameterText(node, "hidden")
 	if hidden == "true" {
 		WriteString(w, "<!-- Excerpt hidden -->")
 	} else {
-		firstNode := node.FirstChild
-		if firstNode != nil {
-			ctx.RenderChildNodes(ctx, w, firstNode)
-		}
+		ctx.RenderChildNodes(ctx, w, node)
 	}
 	return converter.RenderSuccess
 }
 
-func renderMacroStatus(w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroStatus(w converter.Writer, node *html.Node) converter.RenderStatus {
 	color := getAcParameterText(node, "colour")
 	title := getAcParameterText(node, "title")
 	if color == "" {
@@ -281,45 +245,41 @@ func parseColor(color string) ([3]uint8, bool) {
 	return [3]uint8{uint8(value >> 16), uint8(value >> 8), uint8(value)}, true
 }
 
-func renderMacroTabNav(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroTabNav(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	name := getAcParameterText(node, "name")
 	if name == "" {
 		name = "Tab"
 	}
-	WriteString(w, "\n=== \"<span style=\"font-size: 1rem\">"+name+"</span>\"\n")
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
-	if richTextNode != nil {
-		writeIndentedNode(ctx, w, richTextNode)
-		WriteString(w, "\n")
-	}
+	cp.flavor.WriteTab(ctx, w, "<span style=\"font-size: 1rem\">"+name+"</span>", name, richTextNode)
 	return converter.RenderSuccess
 }
 
-func renderMacroToc(acName string) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroToc(acName string) converter.RenderStatus {
 	log.Warn().Str("name", acName).Msg("rendering toc macro - skipped")
 	return converter.RenderSuccess
 }
 
-func renderMacroPanel(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroPanel(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
 	if richTextNode != nil {
-		writeAdmonition(ctx, w, "quote", " ", false, richTextNode)
+		cp.flavor.WriteAdmonition(ctx, w, "quote", " ", false, richTextNode)
 	}
 	return converter.RenderSuccess
 }
 
-func renderMacroSection(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *confluencePlugin) renderMacroSection(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	richTextNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:rich-text-body"
 	})
 	if richTextNode != nil {
 		columns := findSectionColumns(richTextNode)
 		if len(columns) > 0 {
-			renderSectionColumns(ctx, w, columns)
+			cp.renderSectionColumns(ctx, w, columns)
 			return converter.RenderSuccess
 		}
 		return converter.RenderTryNext
@@ -347,7 +307,7 @@ func findSectionColumns(node *html.Node) []*html.Node {
 	return columns
 }
 
-func renderSectionColumns(ctx converter.Context, w converter.Writer, columns []*html.Node) {
+func (cp *confluencePlugin) renderSectionColumns(ctx converter.Context, w converter.Writer, columns []*html.Node) {
 	renderRow := func(cells []string) {
 		WriteString(w, "|")
 		for _, cell := range cells {
@@ -382,6 +342,11 @@ func renderSectionColumns(ctx converter.Context, w converter.Writer, columns []*
 	}
 	renderRow(cells)
 	WriteString(w, "\n")
+}
+
+func (cp *confluencePlugin) renderMacroDetails(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+	ctx.RenderChildNodes(ctx, w, node)
+	return converter.RenderSuccess
 }
 
 //

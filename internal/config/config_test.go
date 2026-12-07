@@ -17,6 +17,17 @@ func TestNormalizeDebugLevel(t *testing.T) {
 	}
 }
 
+func TestValidateMarkdownFlavor(t *testing.T) {
+	for _, flavor := range []string{"", "pymdownx", "gfm"} {
+		if err := (&CmdLineArgs{Page: "p", Local: true, Markdown: flavor}).Validate(); err != nil {
+			t.Errorf("Validate() with markdown %q error = %v", flavor, err)
+		}
+	}
+	if err := (&CmdLineArgs{Page: "p", Local: true, Markdown: "html"}).Validate(); err == nil {
+		t.Error("Validate() with unknown markdown flavor error = nil")
+	}
+}
+
 func TestValidateDebugLevel(t *testing.T) {
 	for _, level := range []string{"", "debug", "trace"} {
 		if err := (&CmdLineArgs{DebugLevel: level}).ValidateDebugLevel(); err != nil {

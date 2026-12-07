@@ -11,6 +11,7 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
 	"golang.org/x/net/html"
 
+	"conf2md/internal/config"
 	"conf2md/internal/confluenceplugin"
 	table "conf2md/internal/tableplugin"
 )
@@ -22,21 +23,48 @@ var plainTextBody = regexp.MustCompile(
 // emptyParagraph matches <p></p>, <p> </p>, <p/> and the same forms with attributes.
 var emptyParagraph = regexp.MustCompile(`(?i)<p(?:\s[^>]*)?(?:/>|>\s*</p\s*>)`)
 
-var confluenceConverter = converter.NewConverter(
-	converter.WithPlugins(
-		confluenceplugin.NewConfluencePlugin(),
-		base.NewBasePlugin(),
-		commonmark.NewCommonmarkPlugin(
-			commonmark.WithEmDelimiter("_"),
-			commonmark.WithStrongDelimiter("**"),
-			commonmark.WithBulletListMarker("-"),
+func newConfluenceConverter(flavor string) *converter.Converter {
+	return converter.NewConverter(
+		converter.WithPlugins(
+			confluenceplugin.NewConfluencePlugin(flavor),
+			base.NewBasePlugin(),
+			commonmark.NewCommonmarkPlugin(
+				commonmark.WithEmDelimiter("_"),
+				commonmark.WithStrongDelimiter("**"),
+				commonmark.WithBulletListMarker("-"),
+			),
+			table.NewTablePlugin(
+				table.WithNewlineBehavior(table.NewlineBehaviorPreserve),
+				table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal),
+			),
 		),
-		table.NewTablePlugin(
-			table.WithNewlineBehavior(table.NewlineBehaviorPreserve),
-			table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal),
-		),
-	),
+	)
+}
+
+var confluenceConverters = map[string]*converter.Converter{
+	config.MarkdownPymdownx: newConfluenceConverter(config.MarkdownPymdownx),
+	config.MarkdownGFM:      newConfluenceConverter(config.MarkdownGFM),
+}
+
+// selfClosingNamespacedTag matches <ac:.../> and <ri:.../>. The HTML parser ignores the
+// trailing slash on unknown elements and would nest the following siblings inside them.
+var selfClosingNamespacedTag = regexp.MustCompile(`<((?:ac|ri):[\w-]+)((?:\s[^<>]*?)?)\s*/>`)
+
+var plainTextLinkBody = regexp.MustCompile(
+	`(?s)(<ac:plain-text-link-body>)\s*<!\[CDATA\[(.*?)\]\]>\s*(</ac:plain-text-link-body>)`,
 )
+
+func expandSelfClosingTags(input string) string {
+	return selfClosingNamespacedTag.ReplaceAllString(input, "<$1$2></$1>")
+}
+
+// convertPlainTextLinkBodies turns CDATA, which the HTML parser keeps as a comment, into text.
+func convertPlainTextLinkBodies(input string) string {
+	return plainTextLinkBody.ReplaceAllStringFunc(input, func(match string) string {
+		parts := plainTextLinkBody.FindStringSubmatch(match)
+		return parts[1] + stdhtml.EscapeString(parts[2]) + parts[3]
+	})
+}
 
 func convertPlainTextBodies(input string) string {
 	matches := plainTextBody.FindAllStringSubmatchIndex(input, -1)
@@ -58,17 +86,27 @@ func convertPlainTextBodies(input string) string {
 }
 
 func sanitizeConfluenceHTML(input string) string {
+	input = convertPlainTextLinkBodies(convertPlainTextBodies(input))
 	// Code blocks are converted first so that their escaped content is never altered.
-	return emptyParagraph.ReplaceAllString(convertPlainTextBodies(input), "")
+	return emptyParagraph.ReplaceAllString(expandSelfClosingTags(input), "")
 }
 
+// convertConfluenceToMarkdown converts to the default (pymdownx) flavor.
 func convertConfluenceToMarkdown(content string) ([]byte, error) {
+	return convertConfluenceToMarkdownFlavor(content, config.MarkdownPymdownx)
+}
+
+func convertConfluenceToMarkdownFlavor(content, flavor string) ([]byte, error) {
+	conv, ok := confluenceConverters[flavor]
+	if !ok {
+		conv = confluenceConverters[config.MarkdownPymdownx]
+	}
 	cleanedContent := sanitizeConfluenceHTML(content)
 	doc, err := html.Parse(strings.NewReader(cleanedContent))
 	if err != nil {
 		return nil, fmt.Errorf("parsing HTML: %w", err)
 	}
-	markdown, err := confluenceConverter.ConvertNode(doc)
+	markdown, err := conv.ConvertNode(doc)
 	if err != nil {
 		return nil, fmt.Errorf("converting HTML to Markdown: %w", err)
 	}
