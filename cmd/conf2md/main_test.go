@@ -15,6 +15,15 @@ func TestResolveArgsTrimsTrailingSlashesFromURL(t *testing.T) {
 	}
 }
 
+func TestResolveArgsReadsAPIEndpoint(t *testing.T) {
+	settings := viper.New()
+	settings.Set("api", "/custom/rest/api")
+
+	if got, want := resolveArgs(settings).ConfluenceApi, "/custom/rest/api"; got != want {
+		t.Errorf("ConfluenceApi = %q, want %q", got, want)
+	}
+}
+
 func TestDebugFlagAcceptsLevelParameter(t *testing.T) {
 	for _, name := range []string{"--debug", "-d"} {
 		command := newRootCommand()

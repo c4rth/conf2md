@@ -2,6 +2,7 @@ package converter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -16,16 +17,21 @@ import (
 func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) error {
 	start := time.Now()
 	mkDoc := mkdocs.NewMkDocs("root", "root")
-	err := error(nil)
-	storage.RemoveDir(args.OutputDir, "docs") // ignore error for now
+	if err := storage.RemoveDir(args.OutputDir, "docs"); err != nil {
+		return fmt.Errorf("removing previous docs directory: %w", err)
+	}
+	var conversionErr error
 	if args.Local {
 		log.Info().Msgf("converting local file: %s", args.Page)
-		err = convertLocal(args, mkDoc)
+		conversionErr = convertLocal(args, mkDoc)
 	} else {
-		err = convertConfluence(ctx, args, mkDoc)
+		conversionErr = convertConfluence(ctx, args, mkDoc)
 	}
-	if err != nil {
-		return err
+	if conversionErr != nil {
+		var partial *PartialSuccessError
+		if !errors.As(conversionErr, &partial) {
+			return conversionErr
+		}
 	}
 	mkDocsYaml, err := mkDoc.GenerateMkDocs()
 	if err != nil {
@@ -38,7 +44,7 @@ func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) 
 	log.Info().Msgf("file 'mkdocs.yml' written to: %s", mkDocsFile)
 	end := time.Now()
 	log.Info().Msgf("conversion took: %s", end.Sub(start))
-	return nil
+	return conversionErr
 }
 
 func convertLocal(args *config.CmdLineArgs, mkDoc *mkdocs.MkDoc) error {

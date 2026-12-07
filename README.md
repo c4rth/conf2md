@@ -62,7 +62,7 @@ override environment/config values.
 | `page` | `CONF2MD_PAGE` | empty (required) |
 | `output` | `CONF2MD_OUTPUT` | `output` |
 | `url` | `CONF2MD_URL` | empty |
-| `endpoint` | `CONF2MD_ENDPOINT` | `/rest/api` |
+| `api` | `CONF2MD_API` | `/rest/api` |
 | `token` | `CONF2MD_TOKEN` | empty |
 | `children` | `CONF2MD_CHILDREN` | `true` |
 | `local` | `CONF2MD_LOCAL` | `false` |

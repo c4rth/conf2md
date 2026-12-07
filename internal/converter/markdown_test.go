@@ -625,3 +625,170 @@ func TestConvertConfluenceToMarkdownGFM(t *testing.T) {
 		})
 	}
 }
+
+type recordingMarkdownRenderer struct {
+	content string
+	flavor  string
+}
+
+func (r *recordingMarkdownRenderer) Render(content, flavor string) ([]byte, error) {
+	r.content = content
+	r.flavor = flavor
+	return []byte("rendered"), nil
+}
+
+type recordingOutputWriter struct {
+	files map[string][]byte
+	json  map[string]any
+	fail  map[string]error
+}
+
+func (w *recordingOutputWriter) WriteFile(path string, data []byte) error {
+	if err := w.fail[path]; err != nil {
+		return err
+	}
+	w.files[path] = append([]byte(nil), data...)
+	return nil
+}
+
+func (w *recordingOutputWriter) WriteJSONFile(path string, value any) error {
+	w.json[path] = value
+	return nil
+}
+
+type recordingPageSource struct {
+	page              *goconfluence.Content
+	attachments       map[string]*goconfluence.Search
+	attachmentErrors  map[string]error
+	attachmentContent map[string][]byte
+}
+
+func (s *recordingPageSource) ResolvePageID(context.Context, string, string) (string, error) {
+	return "resolved", nil
+}
+
+func (s *recordingPageSource) GetPage(context.Context, string, bool) (*goconfluence.Content, error) {
+	return s.page, nil
+}
+
+func (s *recordingPageSource) GetAttachments(_ context.Context, pageID string) (*goconfluence.Search, error) {
+	if result := s.attachments[pageID]; result != nil {
+		return result, nil
+	}
+	return &goconfluence.Search{}, nil
+}
+
+func (s *recordingPageSource) GetAttachment(_ context.Context, downloadURL string) ([]byte, error) {
+	if err := s.attachmentErrors[downloadURL]; err != nil {
+		return nil, err
+	}
+	return s.attachmentContent[downloadURL], nil
+}
+
+func TestAttachmentFailuresReturnPartialSuccessAndContinue(t *testing.T) {
+	source := &recordingPageSource{
+		attachments: map[string]*goconfluence.Search{
+			"page": {Results: []goconfluence.Results{
+				{Title: "good.txt", Links: &goconfluence.Links{Download: "/good"}},
+				{Title: "bad.txt", Links: &goconfluence.Links{Download: "/bad"}},
+			}},
+		},
+		attachmentErrors: map[string]error{
+			"/bad": errors.New("download failed"),
+		},
+		attachmentContent: map[string][]byte{
+			"/good": []byte("good content"),
+		},
+	}
+	output := &recordingOutputWriter{
+		files: make(map[string][]byte),
+		json:  make(map[string]any),
+	}
+	args := &config.CmdLineArgs{OutputDir: t.TempDir()}
+	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, args, context.Background())
+	page := &goconfluence.Content{
+		ID:    "page",
+		Title: "Page",
+		Body:  goconfluence.Body{Storage: goconfluence.Storage{Value: "<p>Page</p>"}},
+	}
+
+	err := crawler.downloadAttachments("docs", page)
+	var partial *PartialSuccessError
+	if !errors.As(err, &partial) {
+		t.Fatalf("downloadAttachments() error = %v, want PartialSuccessError", err)
+	}
+	if !strings.Contains(err.Error(), "bad.txt") || !strings.Contains(err.Error(), "download failed") {
+		t.Errorf("partial success error = %q, want bad attachment details", err)
+	}
+
+	got := output.files[filepath.Join(args.OutputDir, "docs", "attachments", "good.txt")]
+	if string(got) != "good content" {
+		t.Errorf("good attachment = %q, want good content", got)
+	}
+}
+
+func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
+	source := &recordingPageSource{}
+	renderer := &recordingMarkdownRenderer{}
+	output := &recordingOutputWriter{
+		files: make(map[string][]byte),
+		json:  make(map[string]any),
+	}
+	args := &config.CmdLineArgs{
+		Page:      "original-page",
+		OutputDir: "original-output",
+		Markdown:  config.MarkdownGFM,
+	}
+	crawler := newCrawlerWithDependencies(source, renderer, output, args, context.Background())
+
+	args.Page = "changed-page"
+	args.OutputDir = "changed-output"
+
+	got, err := crawler.retrievePageID()
+	if err != nil {
+		t.Fatalf("retrievePageID() error = %v", err)
+	}
+	if got != "original-page" {
+		t.Errorf("retrievePageID() = %q, want original-page", got)
+	}
+	if crawler.options.outputDir != "original-output" {
+		t.Errorf("runtime output directory = %q, want original-output", crawler.options.outputDir)
+	}
+	if crawler.options.markdown != config.MarkdownGFM {
+		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.markdown, config.MarkdownGFM)
+	}
+}
+
+func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
+	source := &recordingPageSource{page: &goconfluence.Content{
+		ID:    "page",
+		Title: "Page",
+		Body: goconfluence.Body{Storage: goconfluence.Storage{
+			Value: "<p>source content</p>",
+		}},
+		Children: &goconfluence.Children{Page: &goconfluence.Search{}},
+	}}
+	renderer := &recordingMarkdownRenderer{}
+	output := &recordingOutputWriter{
+		files: make(map[string][]byte),
+		json:  make(map[string]any),
+	}
+	args := &config.CmdLineArgs{
+		OutputDir: "output",
+		Markdown:  config.MarkdownGFM,
+	}
+	crawler := newCrawlerWithDependencies(source, renderer, output, args, context.Background())
+
+	if err := crawler.crawlConfluence(0, "docs", "page", "", mkdocs.NewMkDocs("root", "root")); err != nil {
+		t.Fatalf("crawlConfluence() error = %v", err)
+	}
+	if renderer.content != "<p>source content</p>" {
+		t.Errorf("rendered content = %q, want source content", renderer.content)
+	}
+	if renderer.flavor != config.MarkdownGFM {
+		t.Errorf("rendered flavor = %q, want %q", renderer.flavor, config.MarkdownGFM)
+	}
+	if got := string(output.files[filepath.Join("output", "docs", "index.md")]); got != "rendered" {
+		t.Errorf("output file = %q, want rendered", got)
+	}
+}

@@ -5,10 +5,28 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/rs/zerolog"
+
 	"conf2md/internal/goconfluence"
 	"conf2md/internal/mkdocs"
 	"conf2md/internal/storage"
 )
+
+type pageExporter struct {
+	options  exportOptions
+	renderer MarkdownRenderer
+	output   OutputWriter
+	logger   zerolog.Logger
+}
+
+func newPageExporter(options exportOptions, renderer MarkdownRenderer, output OutputWriter, logger zerolog.Logger) *pageExporter {
+	return &pageExporter{
+		options:  options,
+		renderer: renderer,
+		output:   output,
+		logger:   logger,
+	}
+}
 
 func pageOutputLocation(content *goconfluence.Content, children *goconfluence.Search, level int, outputDir, pageName string) (string, string) {
 	if pageName == "" {
@@ -56,14 +74,18 @@ func uniqueChildPageNames(children []goconfluence.Results) []string {
 }
 
 func (c *Crawler) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
-	md, err := convertConfluenceToMarkdownFlavor(content.Body.Storage.Value, c.args.Markdown)
+	return c.pages.convertAndWritePage(content, outputDir, filename, mkDoc)
+}
+
+func (p *pageExporter) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
+	md, err := p.renderer.Render(content.Body.Storage.Value, p.options.markdown)
 	if err != nil {
 		return nil, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
 	}
 
-	outFile := filepath.Join(c.args.OutputDir, outputDir, filename+".md")
-	c.logger.Debug().Msgf("adding page to MkDocs: %s with title: %s", outFile, content.Title)
-	relativePath, err := filepath.Rel(c.args.OutputDir, outFile)
+	outFile := filepath.Join(p.options.outputDir, outputDir, filename+".md")
+	p.logger.Debug().Msgf("adding page to MkDocs: %s with title: %s", outFile, content.Title)
+	relativePath, err := filepath.Rel(p.options.outputDir, outFile)
 	if err != nil {
 		return nil, fmt.Errorf("resolve MkDocs page path: %w", err)
 	}
@@ -72,9 +94,9 @@ func (c *Crawler) convertAndWritePage(content *goconfluence.Content, outputDir, 
 		filepath.ToSlash(relativePath),
 	)
 	mkDoc.AddChild(childMkDoc)
-	if err := storage.WriteFile(outFile, md); err != nil {
+	if err := p.output.WriteFile(outFile, md); err != nil {
 		return nil, fmt.Errorf("writing Markdown file: %w", err)
 	}
-	c.logger.Info().Msgf("markdown file written to: %s", outFile)
+	p.logger.Info().Msgf("markdown file written to: %s", outFile)
 	return childMkDoc, nil
 }
