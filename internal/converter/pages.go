@@ -13,13 +13,13 @@ import (
 )
 
 type pageExporter struct {
-	options  exportOptions
+	options  ExportOptions
 	renderer MarkdownRenderer
 	output   OutputWriter
 	logger   zerolog.Logger
 }
 
-func newPageExporter(options exportOptions, renderer MarkdownRenderer, output OutputWriter, logger zerolog.Logger) *pageExporter {
+func newPageExporter(options ExportOptions, renderer MarkdownRenderer, output OutputWriter, logger zerolog.Logger) *pageExporter {
 	return &pageExporter{
 		options:  options,
 		renderer: renderer,
@@ -78,14 +78,14 @@ func (c *Crawler) convertAndWritePage(content *goconfluence.Content, outputDir, 
 }
 
 func (p *pageExporter) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
-	md, err := p.renderer.Render(content.Body.Storage.Value, p.options.markdown)
+	md, err := p.renderer.Render(content.Body.Storage.Value, p.options.Markdown)
 	if err != nil {
 		return nil, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
 	}
 
-	outFile := filepath.Join(p.options.outputDir, outputDir, filename+".md")
+	outFile := filepath.Join(p.options.OutputDir, outputDir, filename+".md")
 	p.logger.Debug().Msgf("adding page to MkDocs: %s with title: %s", outFile, content.Title)
-	relativePath, err := filepath.Rel(p.options.outputDir, outFile)
+	relativePath, err := filepath.Rel(p.options.OutputDir, outFile)
 	if err != nil {
 		return nil, fmt.Errorf("resolve MkDocs page path: %w", err)
 	}

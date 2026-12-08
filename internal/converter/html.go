@@ -11,8 +11,8 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/config"
 	"conf2md/internal/confluenceplugin"
+	"conf2md/internal/flavor"
 	table "conf2md/internal/tableplugin"
 )
 
@@ -42,8 +42,8 @@ func newConfluenceConverter(flavor string) *converter.Converter {
 }
 
 var confluenceConverters = map[string]*converter.Converter{
-	config.MarkdownPymdownx: newConfluenceConverter(config.MarkdownPymdownx),
-	config.MarkdownGFM:      newConfluenceConverter(config.MarkdownGFM),
+	flavor.MarkdownPymdownx: newConfluenceConverter(flavor.MarkdownPymdownx),
+	flavor.MarkdownGFM:      newConfluenceConverter(flavor.MarkdownGFM),
 }
 
 // selfClosingNamespacedTag matches <ac:.../> and <ri:.../>. The HTML parser ignores the
@@ -93,13 +93,13 @@ func sanitizeConfluenceHTML(input string) string {
 
 // convertConfluenceToMarkdown converts to the default (pymdownx) flavor.
 func convertConfluenceToMarkdown(content string) ([]byte, error) {
-	return convertConfluenceToMarkdownFlavor(content, config.MarkdownPymdownx)
+	return convertConfluenceToMarkdownFlavor(content, flavor.MarkdownPymdownx)
 }
 
-func convertConfluenceToMarkdownFlavor(content, flavor string) ([]byte, error) {
-	conv, ok := confluenceConverters[flavor]
+func convertConfluenceToMarkdownFlavor(content, flavorName string) ([]byte, error) {
+	conv, ok := confluenceConverters[flavorName]
 	if !ok {
-		conv = confluenceConverters[config.MarkdownPymdownx]
+		conv = confluenceConverters[flavor.MarkdownPymdownx]
 	}
 	cleanedContent := sanitizeConfluenceHTML(content)
 	doc, err := html.Parse(strings.NewReader(cleanedContent))

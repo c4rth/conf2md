@@ -9,20 +9,28 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
-	"conf2md/internal/config"
 	"conf2md/internal/goconfluence"
 
 	"github.com/rs/zerolog/log"
 )
 
-func NewConfluenceAPI(args *config.CmdLineArgs) (*goconfluence.API, error) {
-	api, err := goconfluence.NewAPI(args.ConfluenceUrl, args.ConfluenceApi, "", args.Token)
+// APIOptions contains the connection settings needed to create a Confluence API client.
+type APIOptions struct {
+	BaseURL string
+	APIPath string
+	Token   string
+	Timeout time.Duration
+}
+
+func NewConfluenceAPI(options APIOptions) (*goconfluence.API, error) {
+	api, err := goconfluence.NewAPI(options.BaseURL, options.APIPath, "", options.Token)
 	if err != nil {
 		return nil, err
 	}
 	api.VerifyTLS(false)
-	api.SetTimeout(args.Timeout)
+	api.SetTimeout(options.Timeout)
 	return api, nil
 }
 

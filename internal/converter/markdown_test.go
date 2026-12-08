@@ -16,6 +16,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"conf2md/internal/config"
+	"conf2md/internal/confluence"
 	"conf2md/internal/goconfluence"
 	"conf2md/internal/mkdocs"
 )
@@ -27,6 +28,35 @@ func TestConvertConfluenceToMarkdownBytes(t *testing.T) {
 	}
 	if want := []byte("Hello **world**."); !bytes.Equal(got, want) {
 		t.Errorf("Markdown = %q, want %q", got, want)
+	}
+}
+
+func TestConvertLocalMarkdownExport(t *testing.T) {
+	inputPath := filepath.Join(t.TempDir(), "page.html")
+	if err := os.WriteFile(inputPath, []byte("<p>Hello <strong>world</strong>.</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outputDir := t.TempDir()
+	options := ExportOptions{
+		Page:      inputPath,
+		OutputDir: outputDir,
+		Markdown:  config.MarkdownGFM,
+		Local:     true,
+	}
+
+	if err := ConvertConfluenceToMarkdown(context.Background(), options, nil); err != nil {
+		t.Fatalf("ConvertConfluenceToMarkdown() error = %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(outputDir, "docs", "index.md"))
+	if err != nil {
+		t.Fatalf("read exported Markdown: %v", err)
+	}
+	if want := "Hello **world**."; string(got) != want {
+		t.Errorf("exported Markdown = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(outputDir, "mkdocs.yml")); err != nil {
+		t.Fatalf("read generated MkDocs config: %v", err)
 	}
 }
 
@@ -236,13 +266,13 @@ func TestPageOutputLocationUsesNestedDirectory(t *testing.T) {
 }
 
 func TestConvertAndWritePageKeepsNestedMkDocsPath(t *testing.T) {
-	args := &config.CmdLineArgs{OutputDir: t.TempDir()}
+	options := ExportOptions{OutputDir: t.TempDir()}
 	content := &goconfluence.Content{Title: "Child", Body: goconfluence.Body{
 		Storage: goconfluence.Storage{Value: "<p>content</p>"},
 	}}
 
 	root := mkdocs.NewMkDocs("root", "root")
-	page, err := newCrawler(nil, args, nil).convertAndWritePage(content, "docs/parent/child", "index", root)
+	page, err := newCrawler(nil, options, nil).convertAndWritePage(content, "docs/parent/child", "index", root)
 	if err != nil {
 		t.Fatalf("convertAndWritePage() error = %v", err)
 	}
@@ -250,7 +280,7 @@ func TestConvertAndWritePageKeepsNestedMkDocsPath(t *testing.T) {
 	if got, want := page.Path, "parent/child/index.md"; got != want {
 		t.Errorf("MkDocs page path = %q, want %q", got, want)
 	}
-	if _, err := os.Stat(filepath.Join(args.OutputDir, "docs", filepath.FromSlash(page.Path))); err != nil {
+	if _, err := os.Stat(filepath.Join(options.OutputDir, "docs", filepath.FromSlash(page.Path))); err != nil {
 		t.Fatalf("generated page does not exist at its navigation path: %v", err)
 	}
 	navigation, err := root.GenerateMkDocs()
@@ -294,9 +324,9 @@ func TestCrawlConfluencePreservesParentAndChildMarkdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir(), ExportChildren: true}
+	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
 	root := mkdocs.NewMkDocs("root", "root")
-	crawler := newCrawler(api, args, context.Background())
+	crawler := newCrawler(confluence.NewSource(api), options, context.Background())
 	var logs bytes.Buffer
 	crawler.logger = zerolog.New(&logs).With().Str("component", "crawler").Logger()
 	if err := crawler.crawlConfluence(0, "docs", "parent", "", root); err != nil {
@@ -311,7 +341,7 @@ func TestCrawlConfluencePreservesParentAndChildMarkdown(t *testing.T) {
 		"docs/index.md": "Parent content",
 		"docs/child.md": "Child content",
 	} {
-		got, err := os.ReadFile(filepath.Join(args.OutputDir, filepath.FromSlash(path)))
+		got, err := os.ReadFile(filepath.Join(options.OutputDir, filepath.FromSlash(path)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -371,9 +401,9 @@ func TestCrawlConfluencePreservesConfluenceChildPageOrderInMkDocs(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir(), ExportChildren: true}
+	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
 	root := mkdocs.NewMkDocs("root", "root")
-	if err := newCrawler(api, args, context.Background()).crawlConfluence(0, "docs", "parent", "", root); err != nil {
+	if err := newCrawler(confluence.NewSource(api), options, context.Background()).crawlConfluence(0, "docs", "parent", "", root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -426,7 +456,7 @@ func TestDownloadAttachmentsFetchesReferencedGliffyFromOtherPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir()}
+	options := ExportOptions{OutputDir: t.TempDir()}
 	page := &goconfluence.Content{
 		ID:    "current",
 		Title: "Current",
@@ -446,7 +476,7 @@ func TestDownloadAttachmentsFetchesReferencedGliffyFromOtherPage(t *testing.T) {
 		`}},
 	}
 
-	if err := newCrawler(api, args, context.Background()).downloadAttachments("docs", page); err != nil {
+	if err := newCrawler(confluence.NewSource(api), options, context.Background()).downloadAttachments("docs", page); err != nil {
 		t.Fatalf("downloadAttachments() error = %v", err)
 	}
 
@@ -454,7 +484,7 @@ func TestDownloadAttachmentsFetchesReferencedGliffyFromOtherPage(t *testing.T) {
 		"docs/attachments/local.txt":      "local attachment",
 		"docs/attachments/diagram.gliffy": "referenced Gliffy attachment",
 	} {
-		got, err := os.ReadFile(filepath.Join(args.OutputDir, filepath.FromSlash(path)))
+		got, err := os.ReadFile(filepath.Join(options.OutputDir, filepath.FromSlash(path)))
 		if err != nil {
 			t.Fatalf("read downloaded attachment %q: %v", path, err)
 		}
@@ -485,8 +515,8 @@ func TestCrawlConfluenceStopsWhenContextIsCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir(), ExportChildren: true}
-	err = newCrawler(api, args, ctx).crawlConfluence(0, "docs", "parent", "", mkdocs.NewMkDocs("root", "root"))
+	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
+	err = newCrawler(confluence.NewSource(api), options, ctx).crawlConfluence(0, "docs", "parent", "", mkdocs.NewMkDocs("root", "root"))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("crawlConfluence() error = %v, want context.Canceled", err)
 	}
@@ -520,13 +550,13 @@ func TestCrawlConfluenceWritesDebugPageJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir(), DebugLevel: "debug"}
-	crawler := newCrawler(api, args, context.Background())
+	options := ExportOptions{OutputDir: t.TempDir(), Debug: true}
+	crawler := newCrawler(confluence.NewSource(api), options, context.Background())
 	if err := crawler.crawlConfluence(0, "docs", "page-123", "", mkdocs.NewMkDocs("root", "root")); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(args.OutputDir, "json", "page-123.json"))
+	data, err := os.ReadFile(filepath.Join(options.OutputDir, "json", "page-123.json"))
 	if err != nil {
 		t.Fatalf("read debug JSON: %v", err)
 	}
@@ -704,8 +734,8 @@ func TestAttachmentFailuresReturnPartialSuccessAndContinue(t *testing.T) {
 		files: make(map[string][]byte),
 		json:  make(map[string]any),
 	}
-	args := &config.CmdLineArgs{OutputDir: t.TempDir()}
-	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, args, context.Background())
+	options := ExportOptions{OutputDir: t.TempDir()}
+	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, options, context.Background())
 	page := &goconfluence.Content{
 		ID:    "page",
 		Title: "Page",
@@ -721,7 +751,7 @@ func TestAttachmentFailuresReturnPartialSuccessAndContinue(t *testing.T) {
 		t.Errorf("partial success error = %q, want bad attachment details", err)
 	}
 
-	got := output.files[filepath.Join(args.OutputDir, "docs", "attachments", "good.txt")]
+	got := output.files[filepath.Join(options.OutputDir, "docs", "attachments", "good.txt")]
 	if string(got) != "good content" {
 		t.Errorf("good attachment = %q, want good content", got)
 	}
@@ -734,15 +764,15 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 		files: make(map[string][]byte),
 		json:  make(map[string]any),
 	}
-	args := &config.CmdLineArgs{
+	options := ExportOptions{
 		Page:      "original-page",
 		OutputDir: "original-output",
 		Markdown:  config.MarkdownGFM,
 	}
-	crawler := newCrawlerWithDependencies(source, renderer, output, args, context.Background())
+	crawler := newCrawlerWithDependencies(source, renderer, output, options, context.Background())
 
-	args.Page = "changed-page"
-	args.OutputDir = "changed-output"
+	options.Page = "changed-page"
+	options.OutputDir = "changed-output"
 
 	got, err := crawler.retrievePageID()
 	if err != nil {
@@ -751,11 +781,11 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 	if got != "original-page" {
 		t.Errorf("retrievePageID() = %q, want original-page", got)
 	}
-	if crawler.options.outputDir != "original-output" {
-		t.Errorf("runtime output directory = %q, want original-output", crawler.options.outputDir)
+	if crawler.options.OutputDir != "original-output" {
+		t.Errorf("runtime output directory = %q, want original-output", crawler.options.OutputDir)
 	}
-	if crawler.options.markdown != config.MarkdownGFM {
-		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.markdown, config.MarkdownGFM)
+	if crawler.options.Markdown != config.MarkdownGFM {
+		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.Markdown, config.MarkdownGFM)
 	}
 }
 
@@ -773,11 +803,11 @@ func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
 		files: make(map[string][]byte),
 		json:  make(map[string]any),
 	}
-	args := &config.CmdLineArgs{
+	options := ExportOptions{
 		OutputDir: "output",
 		Markdown:  config.MarkdownGFM,
 	}
-	crawler := newCrawlerWithDependencies(source, renderer, output, args, context.Background())
+	crawler := newCrawlerWithDependencies(source, renderer, output, options, context.Background())
 
 	if err := crawler.crawlConfluence(0, "docs", "page", "", mkdocs.NewMkDocs("root", "root")); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)

@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"conf2md/internal/flavor"
 )
 
 // Supported Markdown flavors.
 const (
-	MarkdownPymdownx = "pymdownx"
-	MarkdownGFM      = "gfm"
+	MarkdownPymdownx = flavor.MarkdownPymdownx
+	MarkdownGFM      = flavor.MarkdownGFM
 )
 
 type CmdLineArgs struct {

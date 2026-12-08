@@ -9,23 +9,33 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"conf2md/internal/config"
 	"conf2md/internal/mkdocs"
 	"conf2md/internal/storage"
 )
 
-func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) error {
+// ExportOptions contains the choices that affect a Markdown export.
+type ExportOptions struct {
+	Page           string
+	Space          string
+	OutputDir      string
+	Markdown       string
+	Debug          bool
+	ExportChildren bool
+	Local          bool
+}
+
+func ConvertConfluenceToMarkdown(ctx context.Context, options ExportOptions, source PageSource) error {
 	start := time.Now()
 	mkDoc := mkdocs.NewMkDocs("root", "root")
-	if err := storage.RemoveDir(args.OutputDir, "docs"); err != nil {
+	if err := storage.RemoveDir(options.OutputDir, "docs"); err != nil {
 		return fmt.Errorf("removing previous docs directory: %w", err)
 	}
 	var conversionErr error
-	if args.Local {
-		log.Info().Msgf("converting local file: %s", args.Page)
-		conversionErr = convertLocal(args, mkDoc)
+	if options.Local {
+		log.Info().Msgf("converting local file: %s", options.Page)
+		conversionErr = convertLocal(options, mkDoc)
 	} else {
-		conversionErr = convertConfluence(ctx, args, mkDoc)
+		conversionErr = convertConfluence(ctx, options, source, mkDoc)
 	}
 	if conversionErr != nil {
 		var partial *PartialSuccessError
@@ -37,7 +47,7 @@ func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) 
 	if err != nil {
 		return fmt.Errorf("generating MkDocs configuration: %w", err)
 	}
-	mkDocsFile := filepath.Join(args.OutputDir, "mkdocs.yml")
+	mkDocsFile := filepath.Join(options.OutputDir, "mkdocs.yml")
 	if err := storage.WriteFile(mkDocsFile, []byte(mkDocsYaml)); err != nil {
 		return fmt.Errorf("writing 'mkdocs.yml' to '%s': %w", mkDocsFile, err)
 	}
@@ -47,8 +57,8 @@ func ConvertConfluenceToMarkdown(ctx context.Context, args *config.CmdLineArgs) 
 	return conversionErr
 }
 
-func convertLocal(args *config.CmdLineArgs, mkDoc *mkdocs.MkDoc) error {
-	fileFullPath := args.Page
+func convertLocal(options ExportOptions, mkDoc *mkdocs.MkDoc) error {
+	fileFullPath := options.Page
 	fileName := filepath.Base(fileFullPath)
 	log.Info().Msgf("reading local file: %s", fileFullPath)
 	content, err := storage.ReadFile(fileFullPath)
@@ -56,12 +66,12 @@ func convertLocal(args *config.CmdLineArgs, mkDoc *mkdocs.MkDoc) error {
 		return fmt.Errorf("opening file '%s': %w", fileFullPath, err)
 	}
 	// convert
-	md, err := convertConfluenceToMarkdownFlavor(string(content), args.Markdown)
+	md, err := convertConfluenceToMarkdownFlavor(string(content), options.Markdown)
 	if err != nil {
 		return fmt.Errorf("converting local file '%s' to Markdown: %w", fileFullPath, err)
 	}
 	// output file
-	outFile := filepath.Join(args.OutputDir, "docs", "index.md")
+	outFile := filepath.Join(options.OutputDir, "docs", "index.md")
 	// mkdocs
 	mkDoc.AddChild(mkdocs.NewMkDocs(
 		fileName,

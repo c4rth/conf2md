@@ -44,13 +44,13 @@ func partialSuccess(errorsList []error) error {
 
 type attachmentExporter struct {
 	ctx     context.Context
-	options exportOptions
+	options ExportOptions
 	source  PageSource
 	output  OutputWriter
 	logger  zerolog.Logger
 }
 
-func newAttachmentExporter(ctx context.Context, options exportOptions, source PageSource, output OutputWriter, logger zerolog.Logger) *attachmentExporter {
+func newAttachmentExporter(ctx context.Context, options ExportOptions, source PageSource, output OutputWriter, logger zerolog.Logger) *attachmentExporter {
 	return &attachmentExporter{
 		ctx:     ctx,
 		options: options,
@@ -180,7 +180,7 @@ func (e *attachmentExporter) downloadAttachment(ctx context.Context, outputDir s
 		e.logger.Error().Err(err).Msgf("error fetching attachment by URL: %s", attachment.Links.Download)
 		return fmt.Errorf("fetching attachment %q from page %s: %w", attachment.Title, pageID, err)
 	}
-	filePath := filepath.Join(e.options.outputDir, outputDir, "attachments", storage.SanitizeFilename(attachment.Title))
+	filePath := filepath.Join(e.options.OutputDir, outputDir, "attachments", storage.SanitizeFilename(attachment.Title))
 	if err := e.output.WriteFile(filePath, attachmentContent); err != nil {
 		e.logger.Error().Err(err).Msgf("error writing attachment to file: %s", filePath)
 		return fmt.Errorf("writing attachment %q to %s: %w", attachment.Title, filePath, err)
@@ -202,7 +202,7 @@ func (e *attachmentExporter) convertGliffyAttachment(outputDir string, attachmen
 		e.logger.Error().Err(err).Msgf("error converting Gliffy diagram: %s", attachment.Title)
 		return fmt.Errorf("converting Gliffy attachment %q: %w", attachment.Title, err)
 	}
-	filePath := filepath.Join(e.options.outputDir, outputDir, "attachments", storage.SanitizeFilename(attachment.Title)+".drawio")
+	filePath := filepath.Join(e.options.OutputDir, outputDir, "attachments", storage.SanitizeFilename(attachment.Title)+".drawio")
 	if err := e.output.WriteFile(filePath, drawio.XML); err != nil {
 		e.logger.Error().Err(err).Msgf("error writing Draw.io file: %s", filePath)
 		return fmt.Errorf("writing Draw.io attachment %q to %s: %w", attachment.Title, filePath, err)

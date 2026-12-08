@@ -9,8 +9,11 @@ import (
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"golang.org/x/net/html"
+)
 
-	"conf2md/internal/config"
+const (
+	MarkdownPymdownx = "pymdownx"
+	MarkdownGFM      = "gfm"
 )
 
 // Delimiters wrap the content of an inline element.
@@ -33,7 +36,7 @@ type Flavor interface {
 
 // New returns the flavor for the given name, defaulting to pymdownx.
 func New(name string) Flavor {
-	if name == config.MarkdownGFM {
+	if name == MarkdownGFM {
 		return gfm{}
 	}
 	return pymdownx{}
