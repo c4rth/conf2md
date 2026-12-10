@@ -4,34 +4,24 @@ import (
 	_ "embed"
 	"encoding/json"
 	"sync"
-
-	"github.com/rs/zerolog/log"
 )
 
 //go:embed emoji.json
-var emojiJson []byte
+var emojiJSON []byte
 
-var emojiMap map[string]string
-var emojiOnce sync.Once
-
-type EmojiData struct {
-	Unicode string `json:"unicode"`
-}
-
-func loadEmojis() {
-	defer func() { emojiJson = nil }()
-	emojiMap = make(map[string]string)
-	if err := json.Unmarshal(emojiJson, &emojiMap); err != nil {
-		log.Error().Err(err).Msg("error loading emoji.json")
-		return
+// emojis decodes the embedded list on first use. The data is embedded, so a decoding failure
+// is a build defect that TestGet catches, and it panics rather than hiding missing emojis.
+var emojis = sync.OnceValue(func() map[string]string {
+	m := make(map[string]string)
+	if err := json.Unmarshal(emojiJSON, &m); err != nil {
+		panic("emoji: invalid embedded emoji.json: " + err.Error())
 	}
-}
+	emojiJSON = nil
+	return m
+})
 
 // Get returns the pymdownx emoji shortcode for a Confluence emoji id.
-func Get(unicode string) string {
-	emojiOnce.Do(loadEmojis)
-	if val, ok := emojiMap[unicode]; ok {
-		return val
-	}
-	return ":interrobang:"
+func Get(id string) (string, bool) {
+	shortcode, ok := emojis()[id]
+	return shortcode, ok
 }

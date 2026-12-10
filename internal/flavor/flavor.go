@@ -4,8 +4,11 @@
 package flavor
 
 import (
-	"bytes"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"conf2md/internal/bufpool"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"golang.org/x/net/html"
@@ -21,6 +24,7 @@ type Delimiters struct {
 	Open, Close string
 }
 
+// Flavor renders constructs that Markdown dialects express differently.
 type Flavor interface {
 	// WriteAdmonition renders a call-out box. An empty title means "use the default".
 	WriteAdmonition(ctx converter.Context, w converter.Writer, acName, title string, collapsed bool, body *html.Node)
@@ -50,8 +54,9 @@ func renderTrimmed(ctx converter.Context, node *html.Node) string {
 	if node == nil {
 		return ""
 	}
-	var body bytes.Buffer
-	ctx.RenderNodes(ctx, &body, node)
+	body := bufpool.Get()
+	defer bufpool.Put(body)
+	ctx.RenderNodes(ctx, body, node)
 	return strings.Trim(body.String(), "\n")
 }
 
@@ -59,5 +64,9 @@ func capitalize(s string) string {
 	if s == "" {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	first, size := utf8.DecodeRuneInString(s)
+	if first == utf8.RuneError && size == 1 {
+		return s
+	}
+	return string(unicode.ToUpper(first)) + s[size:]
 }

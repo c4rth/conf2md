@@ -16,6 +16,10 @@ import (
 
 const emojiDBURL = "https://raw.githubusercontent.com/facelessuser/pymdown-extensions/main/pymdownx/emoji1_db.py"
 
+type emojiData struct {
+	Unicode string `json:"unicode"`
+}
+
 // TestGenerateEmojiMap regenerates emoji.json from the
 // pymdown-extensions Emojione database. It needs network access, so it only
 // runs with the emojigen build tag.
@@ -34,7 +38,7 @@ func TestGenerateEmojiMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("validating extracted emoji dictionary")
-	var emojis map[string]EmojiData
+	var emojis map[string]emojiData
 	if err := json.Unmarshal(emojiJSON, &emojis); err != nil {
 		t.Fatalf("emoji dict is not valid JSON: %v", err)
 	}
@@ -42,7 +46,7 @@ func TestGenerateEmojiMap(t *testing.T) {
 		t.Fatalf("emoji dict has unexpected content (%d entries)", len(emojis))
 	}
 	t.Log("building emoji map")
-	emojiMap = make(map[string]string)
+	emojiMap := make(map[string]string)
 	for key, data := range emojis {
 		if data.Unicode != "" {
 			emojiMap[data.Unicode] = key

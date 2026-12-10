@@ -3,20 +3,14 @@
 package converter
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"conf2md/internal/gliffy"
 	"conf2md/internal/storage"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
 func TestPlaygroundDiagram(t *testing.T) {
-	zerolog.SetGlobalLevel(zerolog.DebugLevel)
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr}).Level(zerolog.DebugLevel)
 	baseDir := filepath.Join("..", "..", "tests", "gliffy")
 	files := []string{
 		"test_1.gliffy",

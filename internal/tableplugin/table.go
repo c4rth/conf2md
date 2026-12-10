@@ -1,16 +1,18 @@
-package table
+package tableplugin
 
 import (
 	"fmt"
-	"sync"
 
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+	"github.com/rs/zerolog"
 	"golang.org/x/net/html"
 )
 
+// Option configures the table plugin.
 type Option func(p *tablePlugin) error
 
+// SpanCellBehavior selects how merged cells are rendered.
 type SpanCellBehavior string
 
 const (
@@ -40,6 +42,7 @@ func WithSpanCellBehavior(behavior SpanCellBehavior) Option {
 	}
 }
 
+// NewlineBehavior selects how newlines inside cells are rendered.
 type NewlineBehavior string
 
 const (
@@ -71,6 +74,7 @@ func WithNewlineBehavior(behavior NewlineBehavior) Option {
 	}
 }
 
+// CellPaddingBehavior selects how cell contents are padded.
 type CellPaddingBehavior string
 
 const (
@@ -138,7 +142,6 @@ func WithPresentationTables(convert bool) Option {
 }
 
 type tablePlugin struct {
-	m   sync.RWMutex
 	err error
 
 	spanCellBehavior          SpanCellBehavior
@@ -147,43 +150,42 @@ type tablePlugin struct {
 	promoteFirstRowToHeader   bool
 	convertPresentationTables bool
 	cellPaddingBehavior       CellPaddingBehavior
+	logger                    zerolog.Logger
 }
 
-func (t *tablePlugin) setError(err error) {
-	t.m.Lock()
-	defer t.m.Unlock()
-
-	t.err = err
-}
-func (t *tablePlugin) getError() error {
-	t.m.RLock()
-	defer t.m.RUnlock()
-
-	return t.err
+// WithLogger sets the logger used to report tables that cannot be rendered. By default the plugin logs nothing.
+func WithLogger(logger zerolog.Logger) Option {
+	return func(p *tablePlugin) error {
+		p.logger = logger
+		return nil
+	}
 }
 
-func NewTablePlugin(opts ...Option) converter.Plugin {
+// New returns the table converter plugin.
+func New(opts ...Option) converter.Plugin {
 	plugin := &tablePlugin{
 		cellPaddingBehavior: CellPaddingBehaviorAligned,
 	}
 	for _, opt := range opts {
 		err := opt(plugin)
 		if err != nil {
-			plugin.setError(err)
+			plugin.err = err
 			break
 		}
 	}
 	return plugin
 }
 
+// Name returns the plugin name.
 func (t *tablePlugin) Name() string {
 	return "table"
 }
 
+// Init registers the table renderer on the converter.
 func (t *tablePlugin) Init(conv *converter.Converter) error {
-	if err := t.getError(); err != nil {
+	if t.err != nil {
 		// Any error raised from the option func
-		return err
+		return t.err
 	}
 
 	conv.Register.EscapedChar('|')
@@ -211,16 +213,18 @@ func (t *tablePlugin) handleRender(ctx converter.Context, w converter.Writer, n 
 }
 
 func (t *tablePlugin) renderFallbackRow(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
-	WriteString(w, "\n\n")
+	writeString(w, "\n\n")
 	ctx.RenderChildNodes(ctx, w, n)
-	WriteString(w, "\n\n")
+	writeString(w, "\n\n")
 	return converter.RenderSuccess
 }
 
-func WriteString(w converter.Writer, s string) {
+// writeString writes s to w.
+func writeString(w converter.Writer, s string) {
 	_, _ = w.WriteString(s)
 }
 
-func Write(w converter.Writer, b []byte) {
+// write writes b to w.
+func write(w converter.Writer, b []byte) {
 	_, _ = w.Write(b)
 }

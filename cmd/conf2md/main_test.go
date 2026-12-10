@@ -1,17 +1,41 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/spf13/viper"
+
+	"conf2md/internal/converter"
 )
+
+func TestExitCode(t *testing.T) {
+	partial := fmt.Errorf("export: %w", converter.NewPartialSuccessError(errors.New("attachment failed")))
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"success", nil, 0},
+		{"failure", errors.New("boom"), exitFailure},
+		{"partial", partial, exitPartial},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := exitCode(tt.err); got != tt.want {
+				t.Errorf("exitCode(%v) = %d, want %d", tt.err, got, tt.want)
+			}
+		})
+	}
+}
 
 func TestResolveArgsTrimsTrailingSlashesFromURL(t *testing.T) {
 	settings := viper.New()
 	settings.Set("url", "https://confluence.example.com/wiki///")
 
-	if got, want := resolveArgs(settings).ConfluenceUrl, "https://confluence.example.com/wiki"; got != want {
-		t.Errorf("ConfluenceUrl = %q, want %q", got, want)
+	if got, want := resolveArgs(settings).ConfluenceURL, "https://confluence.example.com/wiki"; got != want {
+		t.Errorf("ConfluenceURL = %q, want %q", got, want)
 	}
 }
 
@@ -19,8 +43,8 @@ func TestResolveArgsReadsAPIEndpoint(t *testing.T) {
 	settings := viper.New()
 	settings.Set("api", "/custom/rest/api")
 
-	if got, want := resolveArgs(settings).ConfluenceApi, "/custom/rest/api"; got != want {
-		t.Errorf("ConfluenceApi = %q, want %q", got, want)
+	if got, want := resolveArgs(settings).ConfluenceAPI, "/custom/rest/api"; got != want {
+		t.Errorf("ConfluenceAPI = %q, want %q", got, want)
 	}
 }
 

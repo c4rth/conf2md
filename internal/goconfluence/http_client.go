@@ -3,6 +3,7 @@ package goconfluence
 import (
 	"crypto/tls"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -10,6 +11,8 @@ import (
 
 // DefaultTimeout bounds each HTTP request, including reading the response body.
 const DefaultTimeout = 2 * time.Minute
+
+const defaultMaxIdleConnsPerHost = 4
 
 var (
 	errEmptyHTTPClient = errors.New("empty http client")
@@ -60,10 +63,17 @@ func NewAPIWithClient(baseURL string, client *http.Client) (*API, error) {
 // VerifyTLS to enable disable certificate checks
 func (a *API) VerifyTLS(set bool) {
 	timeout := DefaultTimeout
+	idleConnections := defaultMaxIdleConnsPerHost
 	if a.Client != nil {
 		timeout = a.Client.Timeout
+		if tr, ok := a.Client.Transport.(*http.Transport); ok {
+			idleConnections = max(1, tr.MaxIdleConnsPerHost)
+		}
 	}
 	a.Client = newHTTPClient(set, timeout)
+	tr := a.Client.Transport.(*http.Transport)
+	tr.MaxIdleConnsPerHost = idleConnections
+	tr.MaxIdleConns = max(tr.MaxIdleConns, idleConnections)
 }
 
 // SetTimeout sets the maximum duration of each HTTP request. Zero disables the timeout.
@@ -75,8 +85,35 @@ func (a *API) SetTimeout(timeout time.Duration) {
 	a.Client.Timeout = timeout
 }
 
+// SetMaxIdleConnsPerHost sizes the connection pool for concurrent workers.
+// Call it before making any requests.
+func (a *API) SetMaxIdleConnsPerHost(limit int) error {
+	if limit < 1 {
+		return errors.New("idle connection limit must be at least 1")
+	}
+	if a.Client == nil {
+		return errEmptyHTTPClient
+	}
+	tr, ok := a.Client.Transport.(*http.Transport)
+	if !ok {
+		return errors.New("cannot tune idle connections on a custom HTTP transport")
+	}
+	tr.MaxIdleConnsPerHost = limit
+	tr.MaxIdleConns = max(tr.MaxIdleConns, limit)
+	return nil
+}
+
 func newHTTPClient(verifyTLS bool, timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.MaxIdleConnsPerHost = defaultMaxIdleConnsPerHost
+	tr.MaxIdleConns = max(tr.MaxIdleConns, tr.MaxIdleConnsPerHost)
+	tr.ForceAttemptHTTP2 = true
+	tr.DisableCompression = false
+	tr.DialContext = (&net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext
+	tr.TLSHandshakeTimeout = 10 * time.Second
 	// #nosec G402
 	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: !verifyTLS}
 	return &http.Client{Transport: tr, Timeout: timeout}

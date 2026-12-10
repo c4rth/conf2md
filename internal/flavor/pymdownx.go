@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/net/html"
 )
 
@@ -18,12 +17,12 @@ func writeIndentedNode(ctx converter.Context, w converter.Writer, node *html.Nod
 	}
 	content := renderTrimmed(ctx, node)
 	if content == "" {
-		log.Error().Msg("no content found for indented child node")
 		return
 	}
 	write(w, "    "+strings.ReplaceAll(content, "\n", "\n    "))
 }
 
+// WriteAdmonition renders a pymdownx admonition.
 func (pymdownx) WriteAdmonition(ctx converter.Context, w converter.Writer, acName, title string, collapsed bool, body *html.Node) {
 	if collapsed {
 		write(w, "\n???")
@@ -39,6 +38,7 @@ func (pymdownx) WriteAdmonition(ctx converter.Context, w converter.Writer, acNam
 	write(w, "\n\n")
 }
 
+// WriteCollapsedCode renders a collapsible code block.
 func (pymdownx) WriteCollapsedCode(w converter.Writer, title, language, content string) {
 	write(w, "??? code \""+title+"\"\n")
 	write(w, "    ```"+language+"\n")
@@ -48,6 +48,7 @@ func (pymdownx) WriteCollapsedCode(w converter.Writer, title, language, content 
 	write(w, "\n    ```")
 }
 
+// WriteTab renders a pymdownx tab.
 func (pymdownx) WriteTab(ctx converter.Context, w converter.Writer, label, _ string, body *html.Node) {
 	write(w, "\n=== \""+label+"\"\n")
 	if body != nil {
@@ -56,6 +57,7 @@ func (pymdownx) WriteTab(ctx converter.Context, w converter.Writer, label, _ str
 	}
 }
 
+// WriteImage renders an image with pymdownx attributes.
 func (pymdownx) WriteImage(w converter.Writer, alt, src, title, width, height string) {
 	attrs := ""
 	if width != "" || height != "" {
@@ -71,9 +73,14 @@ func (pymdownx) WriteImage(w converter.Writer, alt, src, title, width, height st
 	if title != "" {
 		title = " \"" + title + "\""
 	}
-	write(w, "!["+alt+"](attachments/"+src+title+")"+attrs)
+	write(w, "!["+alt+"]("+src+title+")"+attrs)
 }
 
-func (pymdownx) Highlight() Delimiters   { return Delimiters{"==", "=="} }
-func (pymdownx) Subscript() Delimiters   { return Delimiters{"~", "~"} }
+// Highlight returns the highlight delimiters.
+func (pymdownx) Highlight() Delimiters { return Delimiters{"==", "=="} }
+
+// Subscript returns the subscript delimiters.
+func (pymdownx) Subscript() Delimiters { return Delimiters{"~", "~"} }
+
+// Superscript returns the superscript delimiters.
 func (pymdownx) Superscript() Delimiters { return Delimiters{"^", "^"} }

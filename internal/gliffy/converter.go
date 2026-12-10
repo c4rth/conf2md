@@ -2,14 +2,12 @@ package gliffy
 
 import (
 	"bufio"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
-	"math"
-	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,72 +22,6 @@ var cachedTranslations = sync.OnceValues(loadTranslations)
 type Result struct {
 	XML      []byte
 	Warnings []string
-}
-
-// Convert decodes a Gliffy diagram and converts it to a Draw.io graph model.
-func Convert(input []byte) (Result, error) {
-	version, err := getGliffyVersion(input)
-	if err != nil {
-		return Result{}, fmt.Errorf("detect Gliffy version: %w", err)
-	}
-	if strings.HasPrefix(version, "1.") {
-		return convertGliffyV1(input)
-	} else if strings.HasPrefix(version, "2.") {
-		return convertGliffyV2(input)
-	}
-	return Result{}, fmt.Errorf("unsupported Gliffy version: %s", version)
-}
-
-func convertGliffyV1(input []byte) (Result, error) {
-	var diagramv1 GliffyDiagramV1
-	if err := json.Unmarshal(input, &diagramv1); err != nil {
-		return Result{}, fmt.Errorf("decode Gliffy diagram: %w", err)
-	}
-	if diagramv1.Stage.Objects == nil {
-		return Result{}, errors.New("decode Gliffy diagram: stage.objects is missing")
-	}
-	if diagramv1.Stage.Background == "" {
-		diagramv1.Stage.Background = "#FFFFFF"
-	}
-	return convertDiagram(
-		diagramv1.Stage.Objects,
-		diagramv1.Stage.Layers,
-		diagramv1.Stage.Background,
-		diagramv1.Stage.GridOn,
-		diagramv1.Stage.DrawingGuidesOn,
-		diagramv1.EmbeddedResources.Resources,
-	)
-}
-
-func convertGliffyV2(input []byte) (Result, error) {
-	var diagramv2 GliffyDiagramV2
-	if err := json.Unmarshal(input, &diagramv2); err != nil {
-		return Result{}, fmt.Errorf("decode Gliffy diagram: %w", err)
-	}
-	if len(diagramv2.Pages) == 0 {
-		return Result{}, errors.New("decode Gliffy diagram: pages are missing")
-	}
-	page := &diagramv2.Pages[0]
-	for i := range diagramv2.Pages {
-		if diagramv2.Pages[i].ID == diagramv2.DefaultPage {
-			page = &diagramv2.Pages[i]
-			break
-		}
-	}
-	if page.Scene.Objects == nil {
-		return Result{}, errors.New("decode Gliffy diagram: page scene.objects is missing")
-	}
-	if page.Scene.Background == "" {
-		page.Scene.Background = "#FFFFFF"
-	}
-	return convertDiagram(
-		page.Scene.Objects,
-		page.Scene.Layers,
-		page.Scene.Background,
-		page.Scene.GridOn,
-		page.Scene.DrawingGuidesOn,
-		diagramv2.Resources,
-	)
 }
 
 func convertDiagram(objects []*Object, layers []Layer, background string, gridOn, drawingGuidesOn bool, resources []Resource) (Result, error) {
@@ -131,22 +63,6 @@ func convertDiagram(objects []*Object, layers []Layer, background string, gridOn
 		return Result{}, fmt.Errorf("encode Draw.io graph model: %w", err)
 	}
 	return Result{XML: data, Warnings: converter.warnings}, nil
-}
-
-func getGliffyVersion(jsonData []byte) (string, error) {
-	var raw map[string]any
-	if err := json.Unmarshal(jsonData, &raw); err != nil {
-		return "", err
-	}
-	version := "1.0" // default fallback
-	if md, ok := raw["metadata"].(map[string]any); ok {
-		if v, ok := md["version"].(string); ok {
-			version = v
-		}
-	} else if v, ok := raw["version"].(string); ok {
-		version = v
-	}
-	return version, nil
 }
 
 type converter struct {
@@ -218,23 +134,33 @@ func (c *converter) prepare(objects []*Object, parent *Object) {
 }
 
 func sortObjects(objects []*Object) {
-	sort.SliceStable(objects, func(i, j int) bool {
-		if objects[i] == nil || objects[j] == nil {
-			return objects[i] != nil
+	slices.SortStableFunc(objects, func(left, right *Object) int {
+		if left == nil || right == nil {
+			switch {
+			case left == nil && right == nil:
+				return 0
+			case left == nil:
+				return 1
+			default:
+				return -1
+			}
 		}
-		lraw, rraw := rawOrder(objects[i].Order), rawOrder(objects[j].Order)
+		lraw, rraw := rawOrder(left.Order), rawOrder(right.Order)
 		if lraw == "" || lraw == "null" {
-			return false
+			if rraw == "" || rraw == "null" {
+				return 0
+			}
+			return 1
 		}
 		if rraw == "" || rraw == "null" {
-			return true
+			return -1
 		}
-		left, leftOK := objectOrder(objects[i].Order)
-		right, rightOK := objectOrder(objects[j].Order)
+		leftOrder, leftOK := objectOrder(left.Order)
+		rightOrder, rightOK := objectOrder(right.Order)
 		if leftOK && rightOK {
-			return left < right
+			return cmp.Compare(leftOrder, rightOrder)
 		}
-		return lraw < rraw
+		return cmp.Compare(lraw, rraw)
 	})
 }
 
@@ -250,7 +176,9 @@ func rawOrder(raw json.RawMessage) string {
 
 func (c *converter) createLayers() {
 	layers := append([]Layer(nil), c.layers...)
-	sort.SliceStable(layers, func(i, j int) bool { return layers[i].Order < layers[j].Order })
+	slices.SortStableFunc(layers, func(left, right Layer) int {
+		return cmp.Compare(left.Order, right.Order)
+	})
 	c.cells = append(c.cells, MxCell{ID: "0"})
 	if len(layers) == 0 {
 		c.cells = append(c.cells, MxCell{ID: "1", Parent: "0"})
@@ -428,95 +356,6 @@ func findText(o *Object) *Object {
 	return nil
 }
 
-func objectText(textObject *Object) string {
-	if textObject.Graphic == nil || textObject.Graphic.Text == nil {
-		return ""
-	}
-	width := textObject.Width
-	if textObject.Graphic.Text.Overflow == "none" {
-		width -= 3
-	} else {
-		width += 6
-	}
-	return fmt.Sprintf("<div style='width: %spx;height:auto;word-break: break-word;'>%s</div>", javaDecimal(width), textObject.Graphic.Text.HTML)
-}
-
-var alignmentPattern = regexp.MustCompile(`text-align: ?(left|center|right);`)
-var alignmentStylePattern = regexp.MustCompile(`style="text-align:\s?(left|center|right);"`)
-var spanPattern = regexp.MustCompile(`<span style="([^"]*)">`)
-
-func writeStrings(builder *strings.Builder, values ...string) {
-	for _, value := range values {
-		builder.WriteString(value)
-	}
-}
-
-func textHTML(value string) string {
-	value = alignmentStylePattern.ReplaceAllString(value, `align="$1"`)
-	var html strings.Builder
-	last := 0
-	for _, match := range spanPattern.FindAllStringSubmatchIndex(value, -1) {
-		writeStrings(&html, value[last:match[3]])
-		if !strings.Contains(value[match[2]:match[3]], "line-height:") {
-			lineHeight := "normal"
-			// Gliffy relies on quirks-mode sizing for spans containing another span.
-			if strings.HasPrefix(strings.ToLower(value[match[1]:]), "<span") {
-				lineHeight = "0"
-			}
-			writeStrings(&html, " line-height: ", lineHeight, ";")
-		}
-		last = match[3]
-	}
-	writeStrings(&html, value[last:])
-	value = html.String()
-	value = strings.ReplaceAll(value, "<p ", "<div ")
-	value = strings.ReplaceAll(value, "<p>", "<div>")
-	value = strings.ReplaceAll(value, "</p>", "</div>")
-	return value
-}
-
-func textStyle(text *Text, x, y float64) string {
-	var style strings.Builder
-	switch text.VPosition {
-	case "above":
-		writeStrings(&style, "verticalLabelPosition=top;verticalAlign=bottom;")
-	case "below":
-		writeStrings(&style, "verticalLabelPosition=bottom;verticalAlign=top;")
-	case "none":
-		writeStrings(&style, "verticalAlign=", nonempty(text.Valign, "middle"), ";")
-	}
-	switch text.HPosition {
-	case "left":
-		writeStrings(&style, "labelPosition=left;align=right;")
-	case "right":
-		writeStrings(&style, "labelPosition=right;align=left;")
-	case "none", "":
-		writeStrings(&style, "align=", nonempty(text.halign, "center"), ";")
-		if text.halign == "right" {
-			x = 0
-		}
-	}
-	left, right := numeric(text.PaddingLeft), numeric(text.PaddingRight)
-	top, bottom := numeric(text.PaddingTop), numeric(text.PaddingBottom)
-	writeStrings(&style, "spacingLeft=", format(math.Max(0, left-2)+x), ";")
-	writeStrings(&style, "spacingRight=", format(math.Max(0, right-2)), ";")
-	if text.forceTopPaddingShift || text.Valign != "middle" {
-		writeStrings(&style, "spacingTop=", format(top-7+y), ";spacingBottom=", format(bottom), ";")
-	}
-	if text.Overflow == "none" {
-		writeStrings(&style, "whiteSpace=wrap;")
-	}
-	return style.String()
-}
-
-func javaDecimal(v float64) string {
-	s := format(v)
-	if !strings.ContainsAny(s, ".eE") {
-		s += ".0"
-	}
-	return s
-}
-
 func (c *converter) resourceData(id *string) string {
 	if id == nil {
 		c.warnings = append(c.warnings, "embedded SVG resource ID is missing")
@@ -542,71 +381,6 @@ func (c *converter) translate(uid, tid string) string {
 	return ""
 }
 
-type arrowDef struct {
-	name string
-	fill bool
-	size int
-}
-
-var arrowDefinitions = [20]arrowDef{
-	0: {"none", false, 6}, 1: {"open", false, 6}, 2: {"block", true, 6},
-	3: {"block", false, 6}, 4: {"block", false, 10}, 5: {"diamond", false, 12},
-	6: {"open", false, 10}, 7: {"diamond", true, 12}, 8: {"classic", true, 6},
-	9: {"ERzeroToMany", true, 10}, 10: {"ERoneToMany", true, 10},
-	11: {"ERmandOne", true, 10}, 12: {"ERone", true, 10},
-	13: {"ERzeroToOne", true, 10}, 14: {"ERmany", true, 10},
-	15: {"oval", false, 10}, 16: {"dash", false, 6}, 17: {"block", true, 6},
-	18: {"classic", true, 6}, 19: {"openAsync", false, 10},
-}
-
-func arrowStyle(id *int, start bool) string {
-	value := arrowDefinitions[0]
-	if id != nil && *id >= 0 && *id < len(arrowDefinitions) {
-		value = arrowDefinitions[*id]
-	}
-	prefix := "end"
-	if start {
-		prefix = "start"
-	}
-	fill := "0"
-	if value.fill {
-		fill = "1"
-	}
-	style := fmt.Sprintf("%sArrow=%s;%sFill=%s;%sSize=%d;", prefix, value.name, prefix, fill, prefix, value.size)
-	if id != nil && *id == 15 {
-		terminal := "target"
-		if start {
-			terminal = "source"
-		}
-		style += terminal + "PerimeterSpacing=6;"
-	}
-	return style
-}
-
-func dashStyle(value string, width float64) string {
-	if value == "" {
-		return ""
-	}
-	parts := strings.Split(value, ",")
-	for i, part := range parts {
-		if number, err := strconv.ParseFloat(strings.TrimSpace(part), 64); err == nil {
-			parts[i] = format(number * width)
-		}
-	}
-	return "dashed=1;fixDash=1;dashPattern=" + strings.Join(parts, " ") + ";"
-}
-
-func lineStyle(value string) string {
-	switch value {
-	case "orthogonal":
-		return "edgeStyle=orthogonal;"
-	case "quadratic":
-		return "curved=1;edgeStyle=orthogonalEdgeStyle;"
-	default:
-		return ""
-	}
-}
-
 func numeric(value *float64) float64 {
 	if value == nil {
 		return 0
@@ -630,112 +404,4 @@ func boolString(value bool) string {
 
 func format(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
-}
-
-// MarshalXML used by xml marshalling
-func (c MxCell) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
-	if c.UserObject != nil {
-		wrapper := xml.StartElement{Name: xml.Name{Local: "UserObject"},
-			Attr: []xml.Attr{{Name: xml.Name{Local: "id"}, Value: c.ID}}}
-		for _, attr := range []struct{ key, value string }{
-			{"link", c.UserObject.Link}, {"label", c.UserObject.Label}, {"tooltip", c.UserObject.Tooltip},
-		} {
-			if attr.value != "" {
-				wrapper.Attr = append(wrapper.Attr, xml.Attr{Name: xml.Name{Local: attr.key}, Value: attr.value})
-			}
-		}
-		if err := encoder.EncodeToken(wrapper); err != nil {
-			return err
-		}
-		c.UserObject, c.ID, c.Value, c.HasValue = nil, "", "", false
-		if err := c.MarshalXML(encoder, xml.StartElement{}); err != nil {
-			return err
-		}
-		return encoder.EncodeToken(wrapper.End())
-	}
-	start.Name.Local = "mxCell"
-	if c.ID != "" {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "id"}, Value: c.ID})
-	}
-	if c.Parent != "" {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "parent"}, Value: c.Parent})
-	}
-	if c.Style != "" {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "style"}, Value: c.Style})
-	}
-	if c.HasValue || c.Value != "" {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "value"}, Value: c.Value})
-	}
-	if c.HasVertex {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "vertex"}, Value: c.Vertex})
-	}
-	if c.HasEdge {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "edge"}, Value: c.Edge})
-	}
-	if c.HasVisible {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "visible"}, Value: c.Visible})
-	}
-	start.Attr = append(start.Attr, c.Extra...)
-	if err := encoder.EncodeToken(start); err != nil {
-		return err
-	}
-	if c.Geometry != nil {
-		if err := encoder.EncodeElement(c.Geometry, xml.StartElement{Name: xml.Name{Local: "mxGeometry"}}); err != nil {
-			return err
-		}
-	}
-	return encoder.EncodeToken(start.End())
-}
-
-func (g MxGeometry) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
-	start.Name.Local = "mxGeometry"
-	start.Attr = []xml.Attr{
-		{Name: xml.Name{Local: "as"}, Value: g.As},
-	}
-	for _, attr := range []struct{ name, value string }{
-		{"x", g.X}, {"y", g.Y}, {"width", g.Width}, {"height", g.Height}, {"relative", g.Relative},
-	} {
-		if attr.value != "" {
-			start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: attr.name}, Value: attr.value})
-		}
-	}
-	if err := encoder.EncodeToken(start); err != nil {
-		return err
-	}
-	if g.Points != nil {
-		if err := encoder.EncodeElement(g.Points, xml.StartElement{Name: xml.Name{Local: "Array"}}); err != nil {
-			return err
-		}
-	}
-	for _, point := range []*MxPoint{g.SourcePoint, g.TargetPoint, g.Offset} {
-		if point != nil {
-			if err := encoder.EncodeElement(point, xml.StartElement{Name: xml.Name{Local: "mxPoint"}}); err != nil {
-				return err
-			}
-		}
-	}
-	return encoder.EncodeToken(start.End())
-}
-
-func (p MxPointArray) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
-	start.Name.Local = "Array"
-	start.Attr = []xml.Attr{{Name: xml.Name{Local: "as"}, Value: p.As}}
-	if err := encoder.EncodeToken(start); err != nil {
-		return err
-	}
-	for _, point := range p.Points {
-		if err := encoder.EncodeElement(point, xml.StartElement{Name: xml.Name{Local: "mxPoint"}}); err != nil {
-			return err
-		}
-	}
-	return encoder.EncodeToken(start.End())
-}
-
-func (p MxPoint) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
-	start.Name.Local = "mxPoint"
-	start.Attr = []xml.Attr{{Name: xml.Name{Local: "x"}, Value: p.X}, {Name: xml.Name{Local: "y"}, Value: p.Y}}
-	if p.As != "" {
-		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "as"}, Value: p.As})
-	}
-	return encoder.EncodeElement(struct{}{}, start)
 }

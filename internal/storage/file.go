@@ -1,52 +1,195 @@
 package storage
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
-var (
-	replacePattern = regexp.MustCompile(`[^a-zA-Z0-9.]`)
-	consecutiveDashes = regexp.MustCompile(`-+`)
+const (
+	// maxFilenameBytes leaves room for suffixes and stays well below the 255-byte limit of common file systems.
+	maxFilenameBytes  = 120
+	maxExtensionBytes = 16
 )
 
+// SanitizeFilename turns a title into a lowercase, file-system-safe name.
+// Unicode letters, digits and combining marks are kept; every other run of
+// characters becomes a single dash.
 func SanitizeFilename(filename string) string {
-	result := replacePattern.ReplaceAllString(filename, "-")
-	result = consecutiveDashes.ReplaceAllString(result, "-")
-	result = strings.Trim(strings.ToLower(result), "-.")
+	if isCleanFilename(filename) {
+		return filename
+	}
+	var out strings.Builder
+	out.Grow(len(filename))
+	pendingDash := false
+	for _, r := range strings.ToLower(filename) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '.' {
+			if pendingDash && out.Len() > 0 {
+				out.WriteByte('-')
+			}
+			pendingDash = false
+			out.WriteRune(r)
+			continue
+		}
+		pendingDash = true
+	}
+	result := strings.Trim(out.String(), "-.")
 	if result == "" {
 		return "untitled"
+	}
+	result = truncateFilename(result)
+	if isReservedWindowsName(result) {
+		return "_" + result
 	}
 	return result
 }
 
+// isCleanFilename reports whether SanitizeFilename would return name unchanged,
+// so already-clean names (the common case on repeated calls) skip all allocation.
+func isCleanFilename(name string) bool {
+	if name == "" || len(name) > maxFilenameBytes {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case c == '.' || c == '-':
+			if i == 0 || i == len(name)-1 || name[i-1] == '-' || (name[i-1] == '.' && c == '-') {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return !isReservedWindowsName(name)
+}
+
+// truncateFilename caps the byte length on a rune boundary and keeps a short extension.
+func truncateFilename(name string) string {
+	if len(name) <= maxFilenameBytes {
+		return name
+	}
+	ext := ""
+	if i := strings.LastIndexByte(name, '.'); i > 0 && len(name)-i <= maxExtensionBytes {
+		ext = name[i:]
+		name = name[:i]
+	}
+	limit := maxFilenameBytes - len(ext)
+	for limit > 0 && !utf8.RuneStart(name[limit]) {
+		limit--
+	}
+	name = strings.TrimRight(name[:limit], "-.")
+	if name == "" {
+		name = "untitled"
+	}
+	return name + ext
+}
+
+func isReservedWindowsName(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	switch base {
+	case "con", "prn", "aux", "nul":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "com") || strings.HasPrefix(base, "lpt")) {
+		return base[3] >= '1' && base[3] <= '9'
+	}
+	return false
+}
+
+const (
+	dirPerm  os.FileMode = 0o755
+	filePerm os.FileMode = 0o644
+)
+
+// destinationWriteMu serializes file replacements, avoiding Windows rename races without a per-path lock map.
+var destinationWriteMu sync.Mutex
+
+// WriteFile atomically replaces filePath with data, creating parent directories.
+// Existing file permissions are preserved.
 func WriteFile(filePath string, data []byte) error {
-	err := os.MkdirAll(filepath.Dir(filePath), 0755)
+	return writeFileAtomic(filePath, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, true)
+}
+
+// WriteFileStream creates filePath from what write produces. The content goes to a temporary file in the same
+// directory that replaces filePath only after write succeeded, so a failed download never leaves a partial file.
+func WriteFileStream(filePath string, write func(io.Writer) error) error {
+	return writeFileAtomic(filePath, write, false)
+}
+
+func writeFileAtomic(filePath string, write func(io.Writer) error, preserveMode bool) error {
+	dir := filepath.Dir(filePath)
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".download-*")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filePath, data, 0644)
-}
-
-func WriteJSONFile(filePath string, value any) error {
-	var data bytes.Buffer
-	encoder := json.NewEncoder(&data)
-	encoder.SetIndent("", "  ")
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if err := write(tmp); err != nil {
 		return err
 	}
-	return WriteFile(filePath, data.Bytes())
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	destinationWriteMu.Lock()
+	defer destinationWriteMu.Unlock()
+
+	mode := filePerm
+	if preserveMode {
+		info, err := os.Stat(filePath)
+		switch {
+		case err == nil:
+			mode = info.Mode().Perm()
+		case !errors.Is(err, os.ErrNotExist):
+			return err
+		}
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	// Parallel pages can reference the same attachment destination. On Windows,
+	// simultaneous replacement (or a buffered writer's open handle) prevents rename.
+	if err := os.Rename(tmp.Name(), filePath); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
+// WriteJSONFile writes value to filePath as indented JSON.
+func WriteJSONFile(filePath string, value any) error {
+	return WriteFileStream(filePath, func(w io.Writer) error {
+		encoder := json.NewEncoder(w)
+		encoder.SetIndent("", "  ")
+		encoder.SetEscapeHTML(false)
+		return encoder.Encode(value)
+	})
+}
+
+// ReadFile returns the content of filePath.
 func ReadFile(filePath string) ([]byte, error) {
 	return os.ReadFile(filePath)
 }
 
+// RemoveDir removes dirName below basePath.
 func RemoveDir(basePath string, dirName string) error {
 	dirPath := filepath.Join(basePath, dirName)
 	return os.RemoveAll(dirPath)

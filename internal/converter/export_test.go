@@ -17,6 +17,7 @@ import (
 
 	"conf2md/internal/config"
 	"conf2md/internal/confluence"
+	"conf2md/internal/confluenceplugin"
 	"conf2md/internal/goconfluence"
 	"conf2md/internal/mkdocs"
 )
@@ -28,6 +29,16 @@ func TestConvertConfluenceToMarkdownBytes(t *testing.T) {
 	}
 	if want := []byte("Hello **world**."); !bytes.Equal(got, want) {
 		t.Errorf("Markdown = %q, want %q", got, want)
+	}
+}
+
+func TestConvertContentPropagatesCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := convertContent(ctx, "<p>content</p>", config.MarkdownGFM, zerolog.Nop())
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("convertContent() error = %v, want context.Canceled", err)
 	}
 }
 
@@ -271,8 +282,8 @@ func TestConvertAndWritePageKeepsNestedMkDocsPath(t *testing.T) {
 		Storage: goconfluence.Storage{Value: "<p>content</p>"},
 	}}
 
-	root := mkdocs.NewMkDocs("root", "root")
-	page, err := newCrawler(nil, options, nil).convertAndWritePage(content, "docs/parent/child", "index", root)
+	root := mkdocs.New("root", "root")
+	page, _, err := newCrawler(nil, options).pages.convertAndWritePage(context.Background(), content, "docs/parent/child", "index", root)
 	if err != nil {
 		t.Fatalf("convertAndWritePage() error = %v", err)
 	}
@@ -283,7 +294,7 @@ func TestConvertAndWritePageKeepsNestedMkDocsPath(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(options.OutputDir, "docs", filepath.FromSlash(page.Path))); err != nil {
 		t.Fatalf("generated page does not exist at its navigation path: %v", err)
 	}
-	navigation, err := root.GenerateMkDocs()
+	navigation, err := root.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,11 +336,11 @@ func TestCrawlConfluencePreservesParentAndChildMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
-	root := mkdocs.NewMkDocs("root", "root")
-	crawler := newCrawler(confluence.NewSource(api), options, context.Background())
+	root := mkdocs.New("root", "root")
+	crawler := newCrawler(confluence.NewSource(api), options)
 	var logs bytes.Buffer
 	crawler.logger = zerolog.New(&logs).With().Str("component", "crawler").Logger()
-	if err := crawler.crawlConfluence(0, "docs", "parent", "", root); err != nil {
+	if err := crawler.crawlConfluence(context.Background(), 0, "docs", "parent", "", root); err != nil {
 		t.Fatal(err)
 	}
 	for _, field := range []string{`"component":"crawler"`, `"page_id":"parent"`, `"page_id":"child"`, `"depth":0`, `"depth":1`} {
@@ -402,8 +413,8 @@ func TestCrawlConfluencePreservesConfluenceChildPageOrderInMkDocs(t *testing.T) 
 		t.Fatal(err)
 	}
 	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
-	root := mkdocs.NewMkDocs("root", "root")
-	if err := newCrawler(confluence.NewSource(api), options, context.Background()).crawlConfluence(0, "docs", "parent", "", root); err != nil {
+	root := mkdocs.New("root", "root")
+	if err := newCrawler(confluence.NewSource(api), options).crawlConfluence(context.Background(), 0, "docs", "parent", "", root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -476,7 +487,12 @@ func TestDownloadAttachmentsFetchesReferencedGliffyFromOtherPage(t *testing.T) {
 		`}},
 	}
 
-	if err := newCrawler(confluence.NewSource(api), options, context.Background()).downloadAttachments("docs", page); err != nil {
+	doc, err := confluenceplugin.ParseStorage(page.Body.Storage.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	references := confluenceplugin.GliffyReferences(doc, page.ID)
+	if err := newCrawler(confluence.NewSource(api), options).attachments.downloadAttachments(context.Background(), "docs", page, references); err != nil {
 		t.Fatalf("downloadAttachments() error = %v", err)
 	}
 
@@ -516,7 +532,7 @@ func TestCrawlConfluenceStopsWhenContextIsCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
-	err = newCrawler(confluence.NewSource(api), options, ctx).crawlConfluence(0, "docs", "parent", "", mkdocs.NewMkDocs("root", "root"))
+	err = newCrawler(confluence.NewSource(api), options).crawlConfluence(ctx, 0, "docs", "parent", "", mkdocs.New("root", "root"))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("crawlConfluence() error = %v, want context.Canceled", err)
 	}
@@ -550,9 +566,9 @@ func TestCrawlConfluenceWritesDebugPageJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := ExportOptions{OutputDir: t.TempDir(), Debug: true}
-	crawler := newCrawler(confluence.NewSource(api), options, context.Background())
-	if err := crawler.crawlConfluence(0, "docs", "page-123", "", mkdocs.NewMkDocs("root", "root")); err != nil {
+	options := ExportOptions{OutputDir: t.TempDir(), DumpJSON: true}
+	crawler := newCrawler(confluence.NewSource(api), options)
+	if err := crawler.crawlConfluence(context.Background(), 0, "docs", "page-123", "", mkdocs.New("root", "root")); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)
 	}
 
@@ -589,7 +605,7 @@ func TestSanitizeConfluenceHTMLRemovesEmptyParagraphs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := sanitizeConfluenceHTML(tt.input); got != tt.want {
+			if got := confluenceplugin.NormalizeHTML(tt.input); got != tt.want {
 				t.Errorf("sanitizeConfluenceHTML(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
@@ -635,6 +651,7 @@ func TestConvertConfluenceToMarkdownGFM(t *testing.T) {
 	}{
 		{"alert", `<ac:structured-macro ac:name="warning"><ac:rich-text-body><p>Careful</p></ac:rich-text-body></ac:structured-macro>`, "> [!WARNING]\n> Careful"},
 		{"alert title", `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Heads up</ac:parameter><ac:rich-text-body><p>Body</p></ac:rich-text-body></ac:structured-macro>`, "> [!NOTE]\n> **Heads up**\n>\n> Body"},
+		{"noformat", `<ac:structured-macro ac:name="noformat"><ac:plain-text-body><![CDATA[plain text]]></ac:plain-text-body></ac:structured-macro>`, "```\nplain text\n```"},
 		{"expand", `<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">More</ac:parameter><ac:rich-text-body><p>Hidden</p></ac:rich-text-body></ac:structured-macro>`, "<details>\n<summary>More</summary>\n\nHidden\n\n</details>"},
 		{"panel", `<ac:structured-macro ac:name="panel"><ac:rich-text-body><p>Quoted</p></ac:rich-text-body></ac:structured-macro>`, "> Quoted"},
 		{"tab", `<ac:structured-macro ac:name="tab-pane"><ac:parameter ac:name="name">First</ac:parameter><ac:rich-text-body><p>Content</p></ac:rich-text-body></ac:structured-macro>`, "**First**\n\nContent"},
@@ -642,6 +659,12 @@ func TestConvertConfluenceToMarkdownGFM(t *testing.T) {
 		{"sup", "<p>x<sup>2</sup></p>", "x<sup>2</sup>"},
 		{"highlight", `<p><span style="background-color: yellow;">x</span></p>`, "<mark>x</mark>"},
 		{"image size", `<ac:image ac:width="100"><ri:attachment ri:filename="a.png"/></ac:image>`, `<img src="attachments/a.png" alt="" width="100">`},
+		{"external image", `<ac:image ac:alt="Logo"><ri:url ri:value="https://example.com/logo.png"/></ac:image>`, `![Logo](https://example.com/logo.png)`},
+		{"page link anchor", `<ac:link ac:anchor="My Section"><ri:page ri:content-title="Target"/><ac:plain-text-link-body><![CDATA[Jump]]></ac:plain-text-link-body></ac:link>`, `[Jump](target#My-Section)`},
+		{"rich link body", `<ac:link><ri:page ri:content-title="Target"/><ac:link-body>Read <strong>this</strong></ac:link-body></ac:link>`, `[Read **this**](target)`},
+		{"attachment link label", `<ac:link><ri:attachment ri:filename="report.pdf"/><ac:plain-text-link-body><![CDATA[Download report]]></ac:plain-text-link-body></ac:link>`, `[Download report](attachments/report.pdf)`},
+		{"attachment link default", `<ac:link><ri:attachment ri:filename="report.pdf"/></ac:link>`, `[report.pdf](attachments/report.pdf)`},
+		{"classic emoticon", `<p>Hi <ac:emoticon ac:name="tick"/> done</p>`, `Hi ✅ done`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -661,16 +684,17 @@ type recordingMarkdownRenderer struct {
 	flavor  string
 }
 
-func (r *recordingMarkdownRenderer) Render(content, flavor string) ([]byte, error) {
-	r.content = content
+func (r *recordingMarkdownRenderer) Render(_ context.Context, page *goconfluence.Content, flavor string) (RenderResult, error) {
+	r.content = page.Body.Storage.Value
 	r.flavor = flavor
-	return []byte("rendered"), nil
+	return RenderResult{Markdown: []byte("rendered")}, nil
 }
 
 type recordingOutputWriter struct {
-	files map[string][]byte
-	json  map[string]any
-	fail  map[string]error
+	files   map[string][]byte
+	json    map[string]any
+	fail    map[string]error
+	removed []string
 }
 
 func (w *recordingOutputWriter) WriteFile(path string, data []byte) error {
@@ -686,22 +710,48 @@ func (w *recordingOutputWriter) WriteJSONFile(path string, value any) error {
 	return nil
 }
 
+func (w *recordingOutputWriter) ReadFile(path string) ([]byte, error) {
+	data, ok := w.files[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return data, nil
+}
+
+func (w *recordingOutputWriter) RemoveDir(basePath, dirName string) error {
+	w.removed = append(w.removed, filepath.Join(basePath, dirName))
+	return nil
+}
+
 type recordingPageSource struct {
 	page              *goconfluence.Content
+	pages             map[string]*goconfluence.Content
+	resolvedSpace     string
+	resolvedTitle     string
+	search            *goconfluence.Search
+	searchQueries     []goconfluence.SearchQuery
 	attachments       map[string]*goconfluence.Search
 	attachmentErrors  map[string]error
 	attachmentContent map[string][]byte
 }
 
-func (s *recordingPageSource) ResolvePageID(context.Context, string, string) (string, error) {
+func (s *recordingPageSource) ResolvePageID(_ context.Context, space, title string) (string, error) {
+	s.resolvedSpace = space
+	s.resolvedTitle = title
 	return "resolved", nil
 }
 
-func (s *recordingPageSource) GetPage(context.Context, string, bool) (*goconfluence.Content, error) {
+func (s *recordingPageSource) GetPage(_ context.Context, pageID string, _ bool) (*goconfluence.Content, error) {
+	if page := s.pages[pageID]; page != nil {
+		return page, nil
+	}
 	return s.page, nil
 }
 
-func (s *recordingPageSource) GetAttachments(_ context.Context, pageID string) (*goconfluence.Search, error) {
+func (s *recordingPageSource) GetAttachments(_ context.Context, pageID string, expanded *goconfluence.Search) (*goconfluence.Search, error) {
+	if expanded != nil {
+		return expanded, nil
+	}
 	if result := s.attachments[pageID]; result != nil {
 		return result, nil
 	}
@@ -713,6 +763,14 @@ func (s *recordingPageSource) GetAttachment(_ context.Context, downloadURL strin
 		return nil, err
 	}
 	return s.attachmentContent[downloadURL], nil
+}
+
+func (s *recordingPageSource) Search(_ context.Context, query goconfluence.SearchQuery) (*goconfluence.Search, error) {
+	s.searchQueries = append(s.searchQueries, query)
+	if s.search != nil {
+		return s.search, nil
+	}
+	return &goconfluence.Search{}, nil
 }
 
 func TestAttachmentFailuresReturnPartialSuccessAndContinue(t *testing.T) {
@@ -735,16 +793,15 @@ func TestAttachmentFailuresReturnPartialSuccessAndContinue(t *testing.T) {
 		json:  make(map[string]any),
 	}
 	options := ExportOptions{OutputDir: t.TempDir()}
-	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, options, context.Background())
+	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, options)
 	page := &goconfluence.Content{
 		ID:    "page",
 		Title: "Page",
 		Body:  goconfluence.Body{Storage: goconfluence.Storage{Value: "<p>Page</p>"}},
 	}
 
-	err := crawler.downloadAttachments("docs", page)
-	var partial *PartialSuccessError
-	if !errors.As(err, &partial) {
+	err := crawler.attachments.downloadAttachments(context.Background(), "docs", page, nil)
+	if _, ok := errors.AsType[*PartialSuccessError](err); !ok {
 		t.Fatalf("downloadAttachments() error = %v, want PartialSuccessError", err)
 	}
 	if !strings.Contains(err.Error(), "bad.txt") || !strings.Contains(err.Error(), "download failed") {
@@ -769,12 +826,12 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 		OutputDir: "original-output",
 		Markdown:  config.MarkdownGFM,
 	}
-	crawler := newCrawlerWithDependencies(source, renderer, output, options, context.Background())
+	crawler := newCrawlerWithDependencies(source, renderer, output, options)
 
 	options.Page = "changed-page"
 	options.OutputDir = "changed-output"
 
-	got, err := crawler.retrievePageID()
+	got, err := crawler.retrievePageID(context.Background())
 	if err != nil {
 		t.Fatalf("retrievePageID() error = %v", err)
 	}
@@ -786,6 +843,44 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 	}
 	if crawler.options.Markdown != config.MarkdownGFM {
 		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.Markdown, config.MarkdownGFM)
+	}
+}
+
+func TestRetrievePageIDDecodesPlusSignsInPageTitle(t *testing.T) {
+	source := &recordingPageSource{}
+	crawler := newCrawler(source, ExportOptions{
+		Space: "00010830B",
+		Page:  "Architecture+Patterns+Catalog",
+	})
+
+	pageID, err := crawler.retrievePageID(context.Background())
+	if err != nil {
+		t.Fatalf("retrievePageID() error = %v", err)
+	}
+	if pageID != "resolved" {
+		t.Errorf("page ID = %q, want resolved", pageID)
+	}
+	if source.resolvedSpace != "00010830B" || source.resolvedTitle != "Architecture Patterns Catalog" {
+		t.Errorf("resolved page = (%q, %q), want space and title with decoded spaces", source.resolvedSpace, source.resolvedTitle)
+	}
+}
+
+func TestRetrievePageIDUsesNumericIDWithSpaceProvided(t *testing.T) {
+	source := &recordingPageSource{}
+	crawler := newCrawler(source, ExportOptions{
+		Space: "00010830B",
+		Page:  "47283544",
+	})
+
+	pageID, err := crawler.retrievePageID(context.Background())
+	if err != nil {
+		t.Fatalf("retrievePageID() error = %v", err)
+	}
+	if pageID != "47283544" {
+		t.Errorf("page ID = %q, want the supplied numeric ID", pageID)
+	}
+	if source.resolvedSpace != "" || source.resolvedTitle != "" {
+		t.Errorf("numeric page ID was looked up as a title: (%q, %q)", source.resolvedSpace, source.resolvedTitle)
 	}
 }
 
@@ -807,9 +902,9 @@ func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
 		OutputDir: "output",
 		Markdown:  config.MarkdownGFM,
 	}
-	crawler := newCrawlerWithDependencies(source, renderer, output, options, context.Background())
+	crawler := newCrawlerWithDependencies(source, renderer, output, options)
 
-	if err := crawler.crawlConfluence(0, "docs", "page", "", mkdocs.NewMkDocs("root", "root")); err != nil {
+	if err := crawler.crawlConfluence(context.Background(), 0, "docs", "page", "", mkdocs.New("root", "root")); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)
 	}
 	if renderer.content != "<p>source content</p>" {
@@ -820,5 +915,29 @@ func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
 	}
 	if got := string(output.files[filepath.Join("output", "docs", "index.md")]); got != "rendered" {
 		t.Errorf("output file = %q, want rendered", got)
+	}
+}
+
+func TestCrawlerHandlesMissingExpandedChildren(t *testing.T) {
+	source := &recordingPageSource{page: &goconfluence.Content{
+		ID:    "page",
+		Title: "Page",
+		Body:  goconfluence.Body{Storage: goconfluence.Storage{Value: "<p>content</p>"}},
+	}}
+	output := &recordingOutputWriter{
+		files: make(map[string][]byte),
+		json:  make(map[string]any),
+	}
+	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, ExportOptions{
+		OutputDir:      "out",
+		ExportChildren: true,
+	})
+
+	err := crawler.crawlConfluence(context.Background(), 0, "docs", "page", "", mkdocs.New("root", "root"))
+	if err != nil {
+		t.Fatalf("crawlConfluence() error = %v, want nil", err)
+	}
+	if len(output.files) != 1 {
+		t.Errorf("wrote %d page files, want 1", len(output.files))
 	}
 }

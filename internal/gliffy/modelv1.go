@@ -5,31 +5,35 @@ import (
 	"fmt"
 )
 
-// GliffyDiagramV1 Gliffy version 1.x JSON diagrams
-type GliffyDiagramV1 struct {
+// diagramV1 Gliffy version 1.x JSON diagrams
+type diagramV1 struct {
 	ContentType       string            `json:"contentType,omitempty"`
 	Version           string            `json:"version,omitempty"`
-	Metadata          Metadata          `json:"metadata,omitempty"`
-	EmbeddedResources EmbeddedResources `json:"embeddedResources,omitempty"`
-	Stage             Stage             `json:"stage,omitempty"`
+	Metadata          Metadata          `json:"metadata"`
+	EmbeddedResources EmbeddedResources `json:"embeddedResources"`
+	Stage             Stage             `json:"stage"`
 }
 
 //
 
+// Metadata is the diagram metadata.
 type Metadata struct {
 	Title string `json:"title,omitempty"`
 }
 
+// EmbeddedResources lists the resources embedded in a diagram.
 type EmbeddedResources struct {
 	Resources []Resource `json:"resources,omitempty"`
 }
 
+// Resource is an embedded resource such as an SVG.
 type Resource struct {
 	ID       string `json:"id,omitempty"`
 	MimeType string `json:"mimeType,omitempty"`
 	Data     string `json:"data,omitempty"`
 }
 
+// Stage is the drawing area of a diagram.
 type Stage struct {
 	Background      string     `json:"background,omitempty"`
 	Width           float64    `json:"width,omitempty"`
@@ -39,18 +43,21 @@ type Stage struct {
 	DrawingGuidesOn bool       `json:"drawingGuidesOn,omitempty"`
 	Objects         []*Object  `json:"objects,omitempty"`
 	Layers          []Layer    `json:"layers,omitempty"`
-	TextStyles      TextStyles `json:"textStyles,omitempty"`
+	TextStyles      TextStyles `json:"textStyles"`
 }
 
+// TextStyles holds the text styles of a diagram.
 type TextStyles struct {
 	Global *GlobalTextStyles `json:"global,omitempty"`
 }
 
+// GlobalTextStyles holds the default text styles.
 type GlobalTextStyles struct {
 	Size  string `json:"size,omitempty"`
 	Color string `json:"color,omitempty"`
 }
 
+// Layer is a layer of objects.
 type Layer struct {
 	GUID    string `json:"guid,omitempty"`
 	Order   int    `json:"order,omitempty"`
@@ -60,6 +67,7 @@ type Layer struct {
 	Visible bool   `json:"visible,omitempty"`
 }
 
+// Object is a shape, line, text or image of a diagram.
 type Object struct {
 	X              float64         `json:"x,omitempty"`
 	Y              float64         `json:"y,omitempty"`
@@ -81,6 +89,7 @@ type Object struct {
 	importChildren []*Object
 }
 
+// GraphicType is the kind of a graphic.
 type GraphicType string
 
 const (
@@ -94,6 +103,7 @@ const (
 	GraphicTypeMindmap   GraphicType = "Mindmap"
 )
 
+// Graphic is the visual definition of an object.
 type Graphic struct {
 	Type      GraphicType `json:"type,omitempty"`
 	Text      *Text       `json:"Text,omitempty"`
@@ -106,6 +116,7 @@ type Graphic struct {
 	PopupNote *PopupNote  `json:"PopupNote,omitempty"`
 }
 
+// Shape is the graphic of a shape object.
 type Shape struct {
 	StrokeColor string  `json:"strokeColor,omitempty"`
 	FillColor   string  `json:"fillColor,omitempty"`
@@ -117,6 +128,7 @@ type Shape struct {
 	Opacity     float64 `json:"opacity,omitempty"`
 }
 
+// Line is the graphic of a line object.
 type Line struct {
 	StrokeColor       string      `json:"strokeColor,omitempty"`
 	FillColor         string      `json:"fillColor,omitempty"`
@@ -129,23 +141,28 @@ type Line struct {
 	ControlPath       [][]float64 `json:"controlPath,omitempty"`
 }
 
+// Image is the graphic of an image object.
 type Image struct {
 	URL string `json:"url,omitempty"`
 }
 
+// SVG is the graphic of an SVG object.
 type SVG struct {
 	EmbeddedResourceID *string `json:"embeddedResourceId,omitempty"`
 }
 
+// PopupNote is a note attached to an object.
 type PopupNote struct {
 	Text string `json:"text,omitempty"`
 }
 
+// Link is a hyperlink attached to an object.
 type Link struct {
 	Href       string `json:"href,omitempty"`
 	RenderIcon bool   `json:"renderIcon,omitempty"`
 }
 
+// Text is the graphic of a text object.
 type Text struct {
 	LineTValue           *float64 `json:"lineTValue,omitempty"`
 	LinePerpValue        *float64 `json:"linePerpValue,omitempty"`
@@ -163,16 +180,19 @@ type Text struct {
 	forceTopPaddingShift bool
 }
 
+// Constraints holds the connections of a line.
 type Constraints struct {
 	StartConstraint *Constraint `json:"startConstraint,omitempty"`
 	EndConstraint   *Constraint `json:"endConstraint,omitempty"`
 }
 
+// Constraint binds one end of a line to a node.
 type Constraint struct {
 	Start *ConstraintData `json:"StartPositionConstraint,omitempty"`
 	End   *ConstraintData `json:"EndPositionConstraint,omitempty"`
 }
 
+// ConstraintData identifies the node a constraint binds to.
 type ConstraintData struct {
 	NodeID string  `json:"nodeId,omitempty"`
 	PX     float64 `json:"px,omitempty"`
@@ -198,6 +218,7 @@ func identifier(raw json.RawMessage) (string, error) {
 	return number.String(), nil
 }
 
+// UnmarshalJSON decodes a resource.
 func (r *Resource) UnmarshalJSON(data []byte) error {
 	type plain Resource
 	var decoded struct {
@@ -216,6 +237,7 @@ func (r *Resource) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes an SVG, accepting a string or number resource ID.
 func (s *SVG) UnmarshalJSON(data []byte) error {
 	type plain SVG
 	var decoded struct {
@@ -238,6 +260,7 @@ func (s *SVG) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes an object, accepting a string or number ID.
 func (o *Object) UnmarshalJSON(data []byte) error {
 	type plain Object
 	var decoded struct {
@@ -256,6 +279,7 @@ func (o *Object) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// UnmarshalJSON decodes constraint data, accepting a string or number node ID.
 func (c *ConstraintData) UnmarshalJSON(data []byte) error {
 	type plain ConstraintData
 	var decoded struct {

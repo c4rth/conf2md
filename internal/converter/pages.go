@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -73,30 +74,26 @@ func uniqueChildPageNames(children []goconfluence.Results) []string {
 	return names
 }
 
-func (c *Crawler) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
-	return c.pages.convertAndWritePage(content, outputDir, filename, mkDoc)
-}
-
-func (p *pageExporter) convertAndWritePage(content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.MkDoc) (*mkdocs.MkDoc, error) {
-	md, err := p.renderer.Render(content.Body.Storage.Value, p.options.Markdown)
+func (p *pageExporter) convertAndWritePage(ctx context.Context, content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.Node) (*mkdocs.Node, RenderResult, error) {
+	result, err := p.renderer.Render(ctx, content, p.options.Markdown)
 	if err != nil {
-		return nil, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
+		return nil, RenderResult{}, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
 	}
 
 	outFile := filepath.Join(p.options.OutputDir, outputDir, filename+".md")
 	p.logger.Debug().Msgf("adding page to MkDocs: %s with title: %s", outFile, content.Title)
 	relativePath, err := filepath.Rel(p.options.OutputDir, outFile)
 	if err != nil {
-		return nil, fmt.Errorf("resolve MkDocs page path: %w", err)
+		return nil, RenderResult{}, fmt.Errorf("resolve MkDocs page path: %w", err)
 	}
-	childMkDoc := mkdocs.NewMkDocs(
+	childMkDoc := mkdocs.New(
 		content.Title,
 		filepath.ToSlash(relativePath),
 	)
 	mkDoc.AddChild(childMkDoc)
-	if err := p.output.WriteFile(outFile, md); err != nil {
-		return nil, fmt.Errorf("writing Markdown file: %w", err)
+	if err := p.output.WriteFile(outFile, result.Markdown); err != nil {
+		return nil, RenderResult{}, fmt.Errorf("writing Markdown file: %w", err)
 	}
 	p.logger.Info().Msgf("markdown file written to: %s", outFile)
-	return childMkDoc, nil
+	return childMkDoc, result, nil
 }

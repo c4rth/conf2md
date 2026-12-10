@@ -18,9 +18,29 @@ go test ./...
 go build -trimpath -ldflags='-s -w' -o bin/conf2md ./cmd/conf2md
 ```
 
-Local builds report `dev` with `--version`. To set a version manually, add
-`-X main.version=1.2.3` to `-ldflags`. GoReleaser injects the release version
-automatically and builds for Linux, Windows, and macOS on amd64 and arm64.
+Local builds report `dev` with `--version`. To set the version, commit and build
+date manually, add `-X main.version=1.2.3 -X main.commit=abc1234 -X main.date=2026-01-31`
+to `-ldflags`. GoReleaser injects all three automatically and builds for Linux,
+Windows, and macOS on amd64 and arm64.
+
+Shell completion is available through `conf2md completion bash|zsh|fish|powershell`.
+
+Exit codes: `0` success, `1` failure, `2` the export finished but some pages or
+attachments failed (each failure and a summary count are logged).
+
+## Supported macros
+
+[MACROS_TAGS.md](MACROS_TAGS.md) lists every Confluence Data Center 10.2 macro
+and whether conf2md supports it. A unit test
+(`internal/confluenceplugin/macro_docs_test.go`) fails when that file and the
+`renderAcStructuredMacro` switch disagree, so update both together.
+
+Currently handled: `anchor`, `code`, `noformat`, `details`, `detailssummary`,
+`excerpt`, `excerpt-include`, `expand`, `include`, `info`, `tip`, `note`,
+`warning`, `panel`, `section`, `status`, `toc`, `view-file`, `gliffy`.
+
+Page Properties reports (`detailssummary`) fetch storage bodies in each search
+batch rather than requesting every result page separately.
 
 ### Diagram tests
 
@@ -69,6 +89,7 @@ override environment/config values.
 | `markdown` | `CONF2MD_MARKDOWN` | `pymdownx` (or `gfm`) |
 | `debug` | `CONF2MD_DEBUG` | disabled (`debug` or `trace`) |
 | `timeout` | `CONF2MD_TIMEOUT` | `2m` |
+| `concurrency` | `CONF2MD_CONCURRENCY` | `4` |
 
 The converter always generates `mkdocs.yml`.
 
@@ -80,6 +101,18 @@ of tabs, and `<mark>`, `<sub>`, `<sup>` and `<img>` HTML tags.
 
 `timeout` limits each Confluence HTTP request, including downloading the
 response body. It accepts Go durations such as `30s` or `5m`; `0` disables it.
+Connection establishment has a separate 30s dial timeout and 10s TLS handshake
+timeout, even when the overall request timeout is disabled.
+`concurrency` bounds how many pages are crawled in parallel and, for each page, how
+many attachments are downloaded in parallel. The navigation in `mkdocs.yml` keeps the
+page order whatever the concurrency. Attachments are streamed to disk, so large
+files are not held in memory. Writes to the same destination are serialized to
+avoid Windows file-replacement conflicts; downloads remain parallel.
+The shared HTTP client retains at least `concurrency` idle connections per host
+and supports HTTP/2 and automatic gzip decompression.
+Page requests include attachment metadata and child-page positions. Expanded
+listings are reused, fetching only advertised next pages. Each export starts
+with a clean `docs` directory; attachments are downloaded again on each run.
 Press Ctrl-C (or send `SIGTERM`) to cancel an in-progress export.
 
 A missing `.env` is allowed; an unreadable or malformed file logs a warning.

@@ -3,35 +3,34 @@ package confluenceplugin
 import (
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/net/html"
 )
 
-func (cp *confluencePlugin) renderAdf(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
+func (cp *Plugin) renderAdf(ctx converter.Context, w converter.Writer, node *html.Node, acName string) converter.RenderStatus {
 	switch acName {
 	case "ac:adf-content", "ac:adf-extension-frame":
 		return cp.renderAdfContent(ctx, w, node)
 	case "ac:adf-extension":
 		return cp.renderAdfExtension(ctx, w, node)
 	default:
-		log.Warn().Str("name", acName).Msg("unknown ADF node")
+		cp.logger.Warn().Str("name", acName).Msg("unknown ADF node")
 		return converter.RenderTryNext
 	}
 }
 
-func (cp *confluencePlugin) renderAdfContent(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderAdfContent(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	ctx.RenderChildNodes(ctx, w, node)
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderAdfExtension(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderAdfExtension(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	adfNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:adf-node"
 	})
 	if adfNode != nil {
 		nodeType, found := dom.GetAttribute(adfNode, "type")
 		if found {
-			log.Debug().Str("type", nodeType).Msg("adf-extension - rendering node")
+			cp.logger.Debug().Str("type", nodeType).Msg("adf-extension - rendering node")
 			switch nodeType {
 			case "panel":
 				return cp.renderAdfPanel(ctx, w, adfNode)
@@ -40,18 +39,18 @@ func (cp *confluencePlugin) renderAdfExtension(ctx converter.Context, w converte
 			case "multi-bodied-extension":
 				return cp.renderAdfMultiBodiedExtension(ctx, w, adfNode)
 			default:
-				log.Warn().Str("type", nodeType).Msg("adf-extension - node type not handled")
+				cp.logger.Warn().Str("type", nodeType).Msg("adf-extension - node type not handled")
 			}
 		} else {
-			log.Warn().Str("name", dom.NodeName(adfNode)).Msg("adf-extension - ADF node type NOT found")
+			cp.logger.Warn().Str("name", dom.NodeName(adfNode)).Msg("adf-extension - ADF node type NOT found")
 		}
 	} else {
-		log.Warn().Str("name", dom.NodeName(node)).Msg("adf-extension - ADF node not found")
+		cp.logger.Warn().Str("name", dom.NodeName(node)).Msg("adf-extension - ADF node not found")
 	}
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderAdfPanel(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderAdfPanel(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	panelType := getAdfAttributeKey(node, "panel-type")
 	adfContent := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:adf-content"
@@ -65,7 +64,7 @@ func (cp *confluencePlugin) renderAdfPanel(ctx converter.Context, w converter.Wr
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderAdfDecisionList(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderAdfDecisionList(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	itemNodes := dom.FindAllNodes(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:adf-node" && dom.GetAttributeOr(n, "type", "") == "decision-item"
 	})
@@ -74,37 +73,37 @@ func (cp *confluencePlugin) renderAdfDecisionList(ctx converter.Context, w conve
 			return dom.NodeName(n) == "ac:adf-content"
 		})
 		status := getAdfAttributeKey(item, "state") == "DECIDED"
-		WriteString(w, " - [")
+		writeString(w, " - [")
 		if status {
-			WriteString(w, "x")
+			writeString(w, "x")
 		} else {
-			WriteString(w, " ")
+			writeString(w, " ")
 		}
-		WriteString(w, "]   ")
+		writeString(w, "]   ")
 		ctx.RenderChildNodes(ctx, w, adfContent)
-		WriteString(w, "\n")
+		writeString(w, "\n")
 	}
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderAdfMultiBodiedExtension(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderAdfMultiBodiedExtension(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	extensionKey := getAdfAttributeKey(node, "extension-key")
 	if extensionKey != "native-tabs" {
-		log.Warn().Str("type", extensionKey).Msg("adf-extension - node type not handled")
+		cp.logger.Warn().Str("type", extensionKey).Msg("adf-extension - node type not handled")
 		return converter.RenderTryNext
 	}
 	parameters := dom.FindFirstNode(node, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:adf-attribute" && dom.GetAttributeOr(n, "key", "") == "parameters"
 	})
 	if parameters == nil {
-		log.Warn().Str("type", extensionKey).Msg("adf-extension - parameters not found")
+		cp.logger.Warn().Str("type", extensionKey).Msg("adf-extension - parameters not found")
 		return converter.RenderTryNext
 	}
 	tabsNode := dom.FindFirstNode(parameters, func(n *html.Node) bool {
 		return dom.NodeName(n) == "ac:adf-parameter" && dom.GetAttributeOr(n, "key", "") == "tabs"
 	})
 	if tabsNode == nil {
-		log.Warn().Str("type", extensionKey).Msg("adf-extension - tabs not found")
+		cp.logger.Warn().Str("type", extensionKey).Msg("adf-extension - tabs not found")
 		return converter.RenderTryNext
 	}
 	tabsTitle := dom.FindAllNodes(tabsNode, func(n *html.Node) bool {
@@ -114,7 +113,7 @@ func (cp *confluencePlugin) renderAdfMultiBodiedExtension(ctx converter.Context,
 		return dom.NodeName(n) == "ac:adf-content"
 	})
 	if contentNode == nil {
-		log.Warn().Str("type", extensionKey).Msg("adf-extension - content not found")
+		cp.logger.Warn().Str("type", extensionKey).Msg("adf-extension - content not found")
 		return converter.RenderTryNext
 	}
 	tabsContent := dom.FindAllNodes(contentNode, func(n *html.Node) bool {

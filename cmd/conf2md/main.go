@@ -2,21 +2,47 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"conf2md/internal/converter"
 )
 
-var version = "dev"
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+const (
+	exitFailure = 1
+	// exitPartial means the export finished but some pages or attachments failed.
+	exitPartial = 2
+)
 
 func main() {
-	if err := run(); err != nil {
-		log.Error().Err(err).Msg("conf2md encountered an error")
-		os.Exit(1)
+	os.Exit(exitCode(run()))
+}
+
+func exitCode(err error) int {
+	if err == nil {
+		return 0
 	}
+	if partial, ok := errors.AsType[*converter.PartialSuccessError](err); ok {
+		failures := partial.Failures()
+		for _, failure := range failures {
+			log.Error().Err(failure).Msg("export failure")
+		}
+		log.Warn().Int("failures", len(failures)).Msg("conf2md finished with errors: the output is incomplete")
+		return exitPartial
+	}
+	log.Error().Err(err).Msg("conf2md encountered an error")
+	return exitFailure
 }
 
 func run() error {
