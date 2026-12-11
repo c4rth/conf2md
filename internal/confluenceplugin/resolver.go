@@ -9,7 +9,7 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 // Source supplies remote content needed to resolve Confluence macros.
@@ -60,7 +60,7 @@ func (r *Resolver) parsedBody(ctx context.Context, page *goconfluence.Content) (
 	cached, ok := r.parsed[page.ID]
 	r.mu.Unlock()
 	if !ok {
-		value, err := r.do(ctx, "parsed\x00"+page.ID, func() (any, error) {
+		parsed, err := call(r, ctx, "parsed\x00"+page.ID, func() (*parsedPage, error) {
 			r.mu.Lock()
 			cached, ok := r.parsed[page.ID]
 			r.mu.Unlock()
@@ -85,11 +85,7 @@ func (r *Resolver) parsedBody(ctx context.Context, page *goconfluence.Content) (
 		if err != nil {
 			return nil, err
 		}
-		var valid bool
-		cached, valid = value.(*parsedPage)
-		if !valid {
-			return nil, fmt.Errorf("parsing page %q returned an invalid result", page.ID)
-		}
+		cached = parsed
 	}
 	// The cached tree is never modified, so copying it does not need the lock.
 	return cloneTree(cached.body), nil
@@ -173,7 +169,7 @@ func (r *Resolver) getPage(ctx context.Context, pageID string) (*goconfluence.Co
 	if r.source == nil {
 		return nil, fmt.Errorf("cannot fetch page %q without a Confluence page source", pageID)
 	}
-	value, err := r.do(ctx, "page\x00"+pageID, func() (any, error) {
+	loadedPage, err := call(r, ctx, "page\x00"+pageID, func() (*goconfluence.Content, error) {
 		r.mu.Lock()
 		if cached, ok := r.pages[pageID]; ok {
 			r.mu.Unlock()
@@ -200,54 +196,56 @@ func (r *Resolver) getPage(ctx context.Context, pageID string) (*goconfluence.Co
 	if err != nil {
 		return nil, err
 	}
-	page, ok = value.(*goconfluence.Content)
-	if !ok {
-		return nil, fmt.Errorf("fetching page %q returned an invalid result", pageID)
-	}
-	return page, nil
+	return loadedPage, nil
 }
 
-func (r *Resolver) do(ctx context.Context, key string, fn func() (any, error)) (any, error) {
+func call[T any](r *Resolver, ctx context.Context, key string, fn func() (T, error)) (T, error) {
+	var zero T
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return zero, err
 	}
 
 	r.mu.Lock()
-	if call, ok := r.inFlight[key]; ok {
+	if inFlight, ok := r.inFlight[key]; ok {
 		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-call.done:
-			if call.panicked {
-				panic(call.panicValue)
+			return zero, ctx.Err()
+		case <-inFlight.done:
+			if inFlight.panicked {
+				panic(inFlight.panicValue)
 			}
-			return call.value, call.err
+			value, ok := inFlight.value.(T)
+			if !ok {
+				return zero, fmt.Errorf("resolver call %q returned an unexpected result type", key)
+			}
+			return value, inFlight.err
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		r.mu.Unlock()
-		return nil, err
+		return zero, err
 	}
 
-	call := &inFlightCall{done: make(chan struct{})}
-	r.inFlight[key] = call
+	inFlight := &inFlightCall{done: make(chan struct{})}
+	r.inFlight[key] = inFlight
 	r.mu.Unlock()
 
 	defer func() {
 		if panicValue := recover(); panicValue != nil {
-			call.panicValue = panicValue
-			call.panicked = true
+			inFlight.panicValue = panicValue
+			inFlight.panicked = true
 		}
 		r.mu.Lock()
 		delete(r.inFlight, key)
-		close(call.done)
+		close(inFlight.done)
 		r.mu.Unlock()
-		if call.panicked {
-			panic(call.panicValue)
+		if inFlight.panicked {
+			panic(inFlight.panicValue)
 		}
 	}()
 
-	call.value, call.err = fn()
-	return call.value, call.err
+	value, err := fn()
+	inFlight.value, inFlight.err = value, err
+	return value, err
 }

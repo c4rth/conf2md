@@ -18,7 +18,7 @@ func TestGetAttachmentToStreamsBodyAndReportsErrors(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("x", 100000)))
 	}))
 	defer server.Close()
-	api, err := NewAPIWithClient(server.URL, server.Client())
+	api, err := newTestAPIWithClient(server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestGetAttachmentByURLReturnsBody(t *testing.T) {
 		_, _ = w.Write([]byte("attachment content"))
 	}))
 	defer server.Close()
-	api, err := NewAPIWithClient(server.URL, server.Client())
+	api, err := newTestAPIWithClient(server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}

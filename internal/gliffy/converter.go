@@ -24,37 +24,46 @@ type Result struct {
 	Warnings []string
 }
 
-func convertDiagram(objects []*Object, layers []Layer, background string, gridOn, drawingGuidesOn bool, resources []Resource) (Result, error) {
+type diagramInput struct {
+	objects         []*Object
+	layers          []Layer
+	background      string
+	gridOn          bool
+	drawingGuidesOn bool
+	resources       []Resource
+}
+
+func convertDiagram(input diagramInput) (Result, error) {
 	translations, err := cachedTranslations()
 	if err != nil {
 		return Result{}, err
 	}
 
 	converter := converter{
-		background:   background,
-		layers:       layers,
+		background:   input.background,
+		layers:       input.layers,
 		translations: translations,
-		resources:    indexResources(resources),
+		resources:    indexResources(input.resources),
 		layerIDs:     make(map[string]string),
 		vertices:     make(map[string]*Object),
 	}
-	converter.prepare(objects, nil)
+	converter.prepare(input.objects, nil)
 	converter.createLayers()
-	converter.collect(objects, nil)
-	sortObjects(objects)
-	converter.assignObjectIDs(objects)
+	converter.collect(input.objects, nil)
+	sortObjects(input.objects)
+	converter.assignObjectIDs(input.objects)
 	rootParent := "2"
-	if len(layers) == 0 {
+	if len(input.layers) == 0 {
 		rootParent = "1"
 	}
-	for _, obj := range objects {
+	for _, obj := range input.objects {
 		converter.addObject(obj, rootParent)
 	}
 
 	model := MxGraphModel{
-		Background: background,
-		Grid:       boolString(gridOn),
-		Guides:     boolString(drawingGuidesOn),
+		Background: input.background,
+		Grid:       boolString(input.gridOn),
+		Guides:     boolString(input.drawingGuidesOn),
 		Style:      "default-style2",
 		Root:       MxRoot{Cells: converter.cells},
 	}

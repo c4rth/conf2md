@@ -2,9 +2,10 @@ package confluence
 
 import (
 	"context"
+	"fmt"
 	"io"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 // Source adapts the Confluence API client to the exporter's page-source interface.
@@ -12,9 +13,26 @@ type Source struct {
 	api *goconfluence.API
 }
 
-// NewSource creates a page source backed by a Confluence API client.
-func NewSource(api *goconfluence.API) *Source {
-	return &Source{api: api}
+// NewSource creates a page source and its Confluence API client.
+func NewSource(options APIOptions) (*Source, error) {
+	api, err := goconfluence.NewAPI(options.BaseURL, options.APIPath, "", options.Token)
+	if err != nil {
+		return nil, err
+	}
+	if options.HTTPClient != nil {
+		client := *options.HTTPClient
+		api.Client = &client
+	} else {
+		api.VerifyTLS(false)
+	}
+	api.SetLogger(options.Logger)
+	api.SetTimeout(options.Timeout)
+	if options.Concurrency > 0 {
+		if err := api.SetMaxIdleConnsPerHost(options.Concurrency); err != nil {
+			return nil, fmt.Errorf("configuring HTTP connection pool: %w", err)
+		}
+	}
+	return &Source{api: api}, nil
 }
 
 // ResolvePageID resolves a page ID from a space key and page title.
@@ -22,12 +40,12 @@ func (s *Source) ResolvePageID(ctx context.Context, space, pageTitle string) (st
 	if space == "" {
 		return pageTitle, nil
 	}
-	return GetPageID(ctx, s.api, space, pageTitle)
+	return s.getPageID(ctx, space, pageTitle)
 }
 
 // GetPage fetches a page and, if requested, its descendants.
 func (s *Source) GetPage(ctx context.Context, pageID string, includeChildren bool) (*goconfluence.Content, error) {
-	return GetPage(ctx, s.api, pageID, includeChildren)
+	return s.getPage(ctx, pageID, includeChildren)
 }
 
 // GetAttachments completes an expanded attachment listing, or fetches one if none was supplied.

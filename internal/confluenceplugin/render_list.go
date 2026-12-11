@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"conf2md/internal/bufpool"
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/marker"
+	"github.com/c4rth/conf2md/internal/bufpool"
 	"golang.org/x/net/html"
 )
 

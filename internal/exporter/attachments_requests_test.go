@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"encoding/json"
@@ -10,8 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"conf2md/internal/confluence"
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func TestExpandedAttachmentsAvoidListingRequestsAndExportsStayClean(t *testing.T) {
@@ -40,14 +39,11 @@ func TestExpandedAttachmentsAvoidListingRequestsAndExportsStayClean(t *testing.T
 		}
 	}))
 	defer server.Close()
-	api, err := goconfluence.NewAPIWithClient(server.URL, server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := newTestConfluenceSource(t, server)
 	options := ExportOptions{Page: "page", OutputDir: t.TempDir()}
 	export := func() {
 		t.Helper()
-		if err := ConvertConfluenceToMarkdown(t.Context(), options, confluence.NewSource(api)); err != nil {
+		if err := ConvertConfluenceToMarkdown(t.Context(), options, source); err != nil {
 			t.Fatal(err)
 		}
 	}

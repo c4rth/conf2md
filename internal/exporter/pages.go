@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/mkdocs"
-	"conf2md/internal/storage"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/storage"
 )
 
 type pageExporter struct {

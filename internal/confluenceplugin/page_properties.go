@@ -9,7 +9,7 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 type pagePropertiesReportRow struct {

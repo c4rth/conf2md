@@ -7,32 +7,18 @@ import (
 	"strings"
 
 	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/subosito/gotenv"
 
-	"conf2md/internal/config"
-	"conf2md/internal/confluence"
-	"conf2md/internal/converter"
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/config"
+	"github.com/c4rth/conf2md/internal/confluence"
+	"github.com/c4rth/conf2md/internal/exporter"
 )
 
-func defaultDebugLevel(args []string) []string {
-	normalized := make([]string, 0, len(args)+1)
-	for i, arg := range args {
-		normalized = append(normalized, arg)
-		if (arg == "-d" || arg == "--debug") &&
-			(i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
-			normalized = append(normalized, "debug")
-		}
-	}
-	return normalized
-}
-
-func initConfig(settings *viper.Viper) error {
+func initConfig(settings *viper.Viper, logger *zerolog.Logger) error {
 	if err := gotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Warn().Err(err).Msg("continuing without .env file")
+		logger.Warn().Err(err).Msg("continuing without .env file")
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -41,7 +27,7 @@ func initConfig(settings *viper.Viper) error {
 	settings.AddConfigPath(cwd)
 	settings.SetConfigName("config")
 	settings.SetEnvPrefix("CONF2MD")
-	settings.SetEnvKeyReplacer(strings.NewReplacer(".", "__"))
+	settings.SetEnvKeyReplacer(strings.NewReplacer(".", "__", "-", "_"))
 	settings.AutomaticEnv()
 
 	if err := settings.ReadInConfig(); err != nil {
@@ -49,7 +35,7 @@ func initConfig(settings *viper.Viper) error {
 			return fmt.Errorf("read configuration: %w", err)
 		}
 	} else {
-		log.Info().Msgf("using config file: %s", settings.ConfigFileUsed())
+		logger.Info().Msgf("using config file: %s", settings.ConfigFileUsed())
 	}
 	return nil
 }
@@ -65,89 +51,90 @@ func resolveArgs(settings *viper.Viper) config.CmdLineArgs {
 		ExportChildren: settings.GetBool("children"),
 		Local:          settings.GetBool("local"),
 		Markdown:       strings.ToLower(strings.TrimSpace(settings.GetString("markdown"))),
-		DebugLevel:     config.NormalizeDebugLevel(settings.GetString("debug")),
+		LogLevel:       settings.GetString("log-level"),
+		DumpJSON:       settings.GetBool("dump-json"),
 		Timeout:        settings.GetDuration("timeout"),
 		Concurrency:    settings.GetInt("concurrency"),
 	}
 }
 
-func newRootCommand() *cobra.Command {
+func newRootCommand(logger *zerolog.Logger) *cobra.Command {
 	var args config.CmdLineArgs
 	settings := viper.New()
 
 	command := &cobra.Command{
-		Use:           "conf2md",
-		Short:         "Convert Confluence content to Markdown",
+		Use:   "conf2md",
+		Short: "Convert Confluence content to Markdown",
+		Args: func(cmd *cobra.Command, args []string) error {
+			return asUsageError(cobra.NoArgs(cmd, args))
+		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			if err := initConfig(settings); err != nil {
+			if err := initConfig(settings, logger); err != nil {
 				return err
 			}
 			args = resolveArgs(settings)
-			if err := args.ValidateDebugLevel(); err != nil {
-				return err
+			level, err := zerolog.ParseLevel(args.LogLevel)
+			if err != nil {
+				return asUsageError(fmt.Errorf("invalid log level %q: %w", args.LogLevel, err))
 			}
-			switch args.DebugLevel {
-			case "trace":
-				log.Logger = log.Logger.Level(zerolog.TraceLevel)
-			case "debug":
-				log.Logger = log.Logger.Level(zerolog.DebugLevel)
-			default:
-				log.Logger = log.Logger.Level(zerolog.InfoLevel)
-			}
+			*logger = logger.Level(level)
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := args.Validate(); err != nil {
-				_ = cmd.Help()
-				return err
+				return asUsageError(err)
 			}
 
-			options := converter.ExportOptions{
+			options := exporter.ExportOptions{
 				Page:           args.Page,
 				Space:          args.Space,
 				OutputDir:      args.OutputDir,
 				Markdown:       args.Markdown,
-				DumpJSON:       args.DebugLevel != "",
+				DumpJSON:       args.DumpJSON,
 				ExportChildren: args.ExportChildren,
 				Local:          args.Local,
 				Concurrency:    args.Concurrency,
-				Logger:         log.Logger,
+				Logger:         *logger,
 			}
-			var source converter.PageSource
+			var source exporter.PageSource
 			if !options.Local {
-				api, err := confluence.NewAPI(confluence.APIOptions{
+				pageSource, err := confluence.NewSource(confluence.APIOptions{
 					BaseURL:     args.ConfluenceURL,
 					APIPath:     args.ConfluenceAPI,
 					Token:       args.Token,
 					Timeout:     args.Timeout,
 					Concurrency: args.Concurrency,
-					Logger:      log.Logger,
+					Logger:      *logger,
 				})
 				if err != nil {
-					return fmt.Errorf("creating Confluence API: %w", err)
+					return fmt.Errorf("creating Confluence source: %w", err)
 				}
-				source = confluence.NewSource(api)
+				source = pageSource
 			}
-			return converter.ConvertConfluenceToMarkdown(cmd.Context(), options, source)
+			return exporter.ConvertConfluenceToMarkdown(cmd.Context(), options, source)
 		},
 	}
+	command.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return asUsageError(err)
+	})
 	command.Version = version
 	command.SetVersionTemplate(fmt.Sprintf("conf2md {{.Version}} (commit %s, built %s)\n", commit, date))
 	command.InitDefaultCompletionCmd()
 	command.Flags().StringVarP(&args.Space, "space", "s", "", "Confluence space key (env: CONF2MD_SPACE)")
 	command.Flags().StringVarP(&args.Page, "page", "p", "", "Confluence page ID/title ('+' for spaces) or file path (env: CONF2MD_PAGE)")
-	command.Flags().StringVarP(&args.OutputDir, "output", "o", "output", "Directory to save Markdown files (default: output, env: CONF2MD_OUTPUT)")
+	command.Flags().StringVarP(&args.OutputDir, "output", "o", "output", "Directory to save Markdown files (env: CONF2MD_OUTPUT)")
 	command.Flags().StringVarP(&args.ConfluenceURL, "url", "u", "", "Confluence base URL (env: CONF2MD_URL)")
-	command.Flags().StringVarP(&args.ConfluenceAPI, "api", "a", "/rest/api", "Confluence API endpoint (default: /rest/api, env: CONF2MD_API)")
+	command.Flags().StringVarP(&args.ConfluenceAPI, "api", "a", "/rest/api", "Confluence API endpoint (env: CONF2MD_API)")
 	command.Flags().StringVarP(&args.Token, "token", "t", "", "Confluence API token (env: CONF2MD_TOKEN)")
-	command.Flags().BoolVarP(&args.ExportChildren, "children", "c", true, "export child pages (default: true, env: CONF2MD_CHILDREN)")
+	command.Flags().BoolVarP(&args.ExportChildren, "children", "c", true, "export child pages (env: CONF2MD_CHILDREN)")
 	command.Flags().BoolVarP(&args.Local, "local", "l", false, "use local mode (env: CONF2MD_LOCAL)")
-	command.Flags().StringVarP(&args.Markdown, "markdown", "m", config.MarkdownPymdownx, "Markdown flavor: pymdownx or gfm (default: pymdownx, env: CONF2MD_MARKDOWN)")
-	command.Flags().StringVarP(&args.DebugLevel, "debug", "d", "", "set logging level to debug (default) or trace (env: CONF2MD_DEBUG)")
-	command.Flags().DurationVar(&args.Timeout, "timeout", goconfluence.DefaultTimeout, "maximum duration of each Confluence HTTP request, 0 disables it (default: "+goconfluence.DefaultTimeout.String()+", env: CONF2MD_TIMEOUT)")
-	command.Flags().IntVar(&args.Concurrency, "concurrency", 4, "maximum number of pages crawled in parallel, and of attachments downloaded in parallel per page (default: 4, env: CONF2MD_CONCURRENCY)")
+	command.Flags().StringVarP(&args.Markdown, "markdown", "m", config.MarkdownPymdownx, "Markdown flavor: pymdownx or gfm (env: CONF2MD_MARKDOWN)")
+	command.Flags().StringVar(&args.LogLevel, "log-level", "info", "logging level: trace, debug, info, warn, error, fatal, panic, or disabled (env: CONF2MD_LOG_LEVEL)")
+	command.Flags().BoolVar(&args.DumpJSON, "dump-json", false, "write raw page JSON files (env: CONF2MD_DUMP_JSON)")
+	command.Flags().DurationVar(&args.Timeout, "timeout", confluence.DefaultTimeout, "maximum duration of each Confluence HTTP request, 0 disables it (env: CONF2MD_TIMEOUT)")
+	command.Flags().IntVar(&args.Concurrency, "concurrency", 4, "maximum number of pages crawled in parallel, and of attachments downloaded in parallel per page (env: CONF2MD_CONCURRENCY)")
 	cobra.CheckErr(settings.BindPFlags(command.Flags()))
 	return command
 }

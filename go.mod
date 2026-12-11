@@ -1,4 +1,4 @@
-module conf2md
+module github.com/c4rth/conf2md
 
 go 1.27
 

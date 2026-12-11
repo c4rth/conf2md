@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -9,10 +9,9 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/flavor"
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/tableplugin"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/tableplugin"
 )
 
 func newConfluenceConverter(plugin converter.Plugin, logger zerolog.Logger) *converter.Converter {
@@ -34,34 +33,28 @@ func newConfluenceConverter(plugin converter.Plugin, logger zerolog.Logger) *con
 	)
 }
 
-// convertConfluenceToMarkdown converts to the default (pymdownx) flavor.
-func convertConfluenceToMarkdown(content string) ([]byte, error) {
-	return convertConfluenceToMarkdownFlavor(content, flavor.MarkdownPymdownx)
-}
-
-func convertConfluenceToMarkdownFlavor(content, flavorName string) ([]byte, error) {
-	return convertContent(context.Background(), content, flavorName, zerolog.Nop())
-}
-
 func convertContent(ctx context.Context, content, flavorName string, logger zerolog.Logger) ([]byte, error) {
-	result, err := renderConfluencePageWithLogger(ctx, &goconfluence.Content{
+	result, err := renderConfluencePage(ctx, &goconfluence.Content{
 		Body: goconfluence.Body{Storage: goconfluence.Storage{Value: content}},
-	}, flavorName, nil, "", logger)
+	}, renderOptions{flavorName: flavorName, logger: logger})
 	return result.Markdown, err
 }
 
-func renderConfluencePage(ctx context.Context, page *goconfluence.Content, flavorName string, resolver *confluenceplugin.Resolver, defaultSpace string) (RenderResult, error) {
-	return renderConfluencePageWithLogger(ctx, page, flavorName, resolver, defaultSpace, zerolog.Nop())
+type renderOptions struct {
+	flavorName   string
+	resolver     *confluenceplugin.Resolver
+	defaultSpace string
+	logger       zerolog.Logger
 }
 
-func renderConfluencePageWithLogger(ctx context.Context, page *goconfluence.Content, flavorName string, resolver *confluenceplugin.Resolver, defaultSpace string, logger zerolog.Logger) (RenderResult, error) {
+func renderConfluencePage(ctx context.Context, page *goconfluence.Content, options renderOptions) (RenderResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RenderResult{}, err
 	}
-	plugin := confluenceplugin.New(flavorName,
-		confluenceplugin.WithLogger(logger),
-		confluenceplugin.WithRemoteMacros(resolver, page, defaultSpace))
-	conv := newConfluenceConverter(plugin, logger)
+	plugin := confluenceplugin.New(options.flavorName,
+		confluenceplugin.WithLogger(options.logger),
+		confluenceplugin.WithRemoteMacros(options.resolver, page, options.defaultSpace))
+	conv := newConfluenceConverter(plugin, options.logger)
 	doc, err := confluenceplugin.ParseStorage(page.Body.Storage.Value)
 	if err != nil {
 		return RenderResult{}, fmt.Errorf("parsing HTML: %w", err)
@@ -79,7 +72,7 @@ func renderConfluencePageWithLogger(ctx context.Context, page *goconfluence.Cont
 	}
 	referenced := plugin.ReferencedPages()
 	for _, included := range referenced {
-		gliffy[included.ID] = resolver.GliffyReferences(included)
+		gliffy[included.ID] = options.resolver.GliffyReferences(included)
 	}
 	return RenderResult{Markdown: markdown, ReferencedPages: referenced, GliffyReferences: gliffy}, nil
 }

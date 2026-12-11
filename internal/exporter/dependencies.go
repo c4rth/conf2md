@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 // PageSource provides the Confluence operations needed by the crawler.
@@ -24,11 +24,6 @@ type attachmentStreamer interface {
 	GetAttachmentTo(ctx context.Context, downloadURL string, w io.Writer) error
 }
 
-// streamingOutputWriter is implemented by writers that can create a file from a stream.
-type streamingOutputWriter interface {
-	WriteFileStream(path string, write func(io.Writer) error) error
-}
-
 // MarkdownRenderer converts Confluence HTML to Markdown.
 type MarkdownRenderer interface {
 	Render(ctx context.Context, page *goconfluence.Content, flavor string) (RenderResult, error)
@@ -43,11 +38,11 @@ type RenderResult struct {
 	GliffyReferences map[string][]confluenceplugin.GliffyReference
 }
 
-// OutputWriter reads and writes the files of an export.
+// OutputWriter writes the files of an export.
 type OutputWriter interface {
 	WriteFile(path string, data []byte) error
+	WriteFileStream(path string, write func(io.Writer) error) error
 	WriteJSONFile(path string, value any) error
-	ReadFile(path string) ([]byte, error)
 	RemoveDir(basePath, dirName string) error
 }
 
@@ -69,5 +64,10 @@ func (r markdownRenderer) Release(pageIDs ...string) {
 
 // Render converts a page to Markdown in the given flavor.
 func (r markdownRenderer) Render(ctx context.Context, page *goconfluence.Content, flavor string) (RenderResult, error) {
-	return renderConfluencePageWithLogger(ctx, page, flavor, r.resolver, r.defaultSpace, r.logger)
+	return renderConfluencePage(ctx, page, renderOptions{
+		flavorName:   flavor,
+		resolver:     r.resolver,
+		defaultSpace: r.defaultSpace,
+		logger:       r.logger,
+	})
 }

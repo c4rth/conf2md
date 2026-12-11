@@ -14,9 +14,7 @@ const DefaultTimeout = 2 * time.Minute
 
 const defaultMaxIdleConnsPerHost = 4
 
-var (
-	errEmptyHTTPClient = errors.New("empty http client")
-)
+var errEmptyHTTPClient = errors.New("empty http client")
 
 // NewAPI implements API constructor
 func NewAPI(baseURL string, subpath string, username string, token string) (*API, error) {
@@ -36,26 +34,6 @@ func NewAPI(baseURL string, subpath string, username string, token string) (*API
 	a.token = token
 	a.username = username
 	a.Client = newHTTPClient(true, DefaultTimeout)
-
-	return a, nil
-}
-
-// NewAPIWithClient creates a new API instance using an existing HTTP client.
-// Useful when using oauth or other authentication methods.
-func NewAPIWithClient(baseURL string, client *http.Client) (*API, error) {
-	u, err := url.ParseRequestURI(baseURL)
-
-	if err != nil {
-		return nil, err
-	}
-
-	if client == nil {
-		return nil, errEmptyHTTPClient
-	}
-
-	a := new(API)
-	a.BaseURL = u
-	a.Client = client
 
 	return a, nil
 }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 type testSource struct {

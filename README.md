@@ -25,15 +25,16 @@ Windows, and macOS on amd64 and arm64.
 
 Shell completion is available through `conf2md completion bash|zsh|fish|powershell`.
 
-Exit codes: `0` success, `1` failure, `2` the export finished but some pages or
-attachments failed (each failure and a summary count are logged).
+Exit codes: `0` success, `1` execution or configuration failure, `2` invalid
+flags or arguments, and `3` the export finished but some pages or attachments
+failed (each failure and a summary count are logged).
 
 ## Supported macros
 
 [MACROS_TAGS.md](MACROS_TAGS.md) lists every Confluence Data Center 10.2 macro
 and whether conf2md supports it. A unit test
 (`internal/confluenceplugin/macro_docs_test.go`) fails when that file and the
-`renderAcStructuredMacro` switch disagree, so update both together.
+structured-macro renderer registry disagree, so update both together.
 
 Currently handled: `anchor`, `code`, `noformat`, `details`, `detailssummary`,
 `excerpt`, `excerpt-include`, `expand`, `include`, `info`, `tip`, `note`,
@@ -42,17 +43,16 @@ Currently handled: `anchor`, `code`, `noformat`, `details`, `detailssummary`,
 Page Properties reports (`detailssummary`) fetch storage bodies in each search
 batch rather than requesting every result page separately.
 
-### Diagram tests
+### Regenerate diagram fixtures
 
-The playground is excluded from normal test runs by the `playground` build tag.
-Run it explicitly from the repository root:
+Regenerate the Draw.io diagrams from the local fixtures with:
 
-```
-go test -tags playground ./internal/converter -run '^TestPlaygroundDiagram$' -count=1 -v
+```sh
+go generate -tags playground ./internal/exporter
 ```
 
 This requires the local fixtures in `tests/gliffy/` and overwrites their
-`*_converted.drawio` outputs beside the source files.
+`*_converted.drawio` outputs in `tests/gliffy/drawio/`.
 
 ### Regenerate emoji.json
 
@@ -61,7 +61,7 @@ This requires the local fixtures in `tests/gliffy/` and overwrites their
 To download it again and overwrite `emoji.json` (requires network access):
 
 ```sh
-go test -tags emojigen ./internal/emoji -run '^TestGenerateEmojiMap$' -count=1 -v
+go generate -tags emojigen ./internal/emoji
 ```
 
 ## Confluence
@@ -87,7 +87,8 @@ override environment/config values.
 | `children` | `CONF2MD_CHILDREN` | `true` |
 | `local` | `CONF2MD_LOCAL` | `false` |
 | `markdown` | `CONF2MD_MARKDOWN` | `pymdownx` (or `gfm`) |
-| `debug` | `CONF2MD_DEBUG` | disabled (`debug` or `trace`) |
+| `log-level` | `CONF2MD_LOG_LEVEL` | `info` |
+| `dump-json` | `CONF2MD_DUMP_JSON` | `false` |
 | `timeout` | `CONF2MD_TIMEOUT` | `2m` |
 | `concurrency` | `CONF2MD_CONCURRENCY` | `4` |
 
@@ -137,17 +138,16 @@ of version control; `.env` is already ignored.
     - read:confluence-user
     - read:me
 
-### Debug logs
+### Logging and JSON dumps
 ```
- go run ./cmd/conf2md -p <pageid> --debug debug > log.txt 2>&1
- go run ./cmd/conf2md -p <pageid> -d > log.txt 2>&1
- go run ./cmd/conf2md -p <pageid> --debug trace > log.txt 2>&1
+ go run ./cmd/conf2md -p <pageid> --log-level debug > log.txt 2>&1
+ go run ./cmd/conf2md -p <pageid> --log-level trace > log.txt 2>&1
  ```
 
-Pass `debug` or `trace` to `--debug` (or `-d`); omitting the level defaults to
-`debug`. Trace level includes HTTP request and response dumps. `CONF2MD_DEBUG`
-accepts `debug` or `trace`; legacy boolean values `true` and `false` remain
-supported.
+`--log-level` accepts zerolog levels; it defaults to `info`. Trace level includes
+HTTP request and response dumps. Use `--dump-json` independently to write raw
+page JSON files under `<output-dir>/json`; it can also be set with
+`CONF2MD_DUMP_JSON`.
 
 ### cloud id
 https://<domain>.atlassian.net/_edge/tenant_info

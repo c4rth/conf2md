@@ -2,10 +2,9 @@ package config
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
-	"conf2md/internal/flavor"
+	"github.com/c4rth/conf2md/internal/flavor"
 )
 
 // Supported Markdown flavors.
@@ -25,16 +24,14 @@ type CmdLineArgs struct {
 	ExportChildren bool
 	Local          bool
 	Markdown       string
-	DebugLevel     string
+	LogLevel       string
+	DumpJSON       bool
 	Timeout        time.Duration
 	Concurrency    int
 }
 
 // Validate checks that the arguments form a consistent export request.
 func (args *CmdLineArgs) Validate() error {
-	if err := args.ValidateDebugLevel(); err != nil {
-		return err
-	}
 	if args.Markdown != "" && args.Markdown != MarkdownPymdownx && args.Markdown != MarkdownGFM {
 		return fmt.Errorf("markdown must be '%s' or '%s', got %q", MarkdownPymdownx, MarkdownGFM, args.Markdown)
 	}
@@ -51,25 +48,4 @@ func (args *CmdLineArgs) Validate() error {
 		return fmt.Errorf("concurrency must be at least 1, got %d", args.Concurrency)
 	}
 	return nil
-}
-
-// ValidateDebugLevel checks that the debug level is a known log level.
-func (args *CmdLineArgs) ValidateDebugLevel() error {
-	if args.DebugLevel != "" && args.DebugLevel != "debug" && args.DebugLevel != "trace" {
-		return fmt.Errorf("debug level must be 'debug' or 'trace', got %q", args.DebugLevel)
-	}
-	return nil
-}
-
-// NormalizeDebugLevel returns the canonical spelling of a debug level.
-func NormalizeDebugLevel(level string) string {
-	level = strings.ToLower(strings.TrimSpace(level))
-	switch level {
-	case "true":
-		return "debug"
-	case "false":
-		return ""
-	default:
-		return level
-	}
 }

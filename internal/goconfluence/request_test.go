@@ -74,7 +74,7 @@ func TestGetContentEscapesQueryParameters(t *testing.T) {
 	}))
 	defer server.Close()
 
-	api, err := NewAPIWithClient(server.URL, server.Client())
+	api, err := newTestAPIWithClient(server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func newStalledServer(t *testing.T) *httptest.Server {
 
 func TestRequestHonorsContextCancellation(t *testing.T) {
 	server := newStalledServer(t)
-	api, err := NewAPIWithClient(server.URL, server.Client())
+	api, err := newTestAPIWithClient(server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}

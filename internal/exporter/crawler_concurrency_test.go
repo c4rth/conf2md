@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/mkdocs"
 )
 
 // treeTestSource serves a root page with numbered children; later children answer first.
@@ -70,7 +70,12 @@ func crawlTestTree(t *testing.T, source *treeTestSource, concurrency int) (*mkdo
 	options := ExportOptions{OutputDir: "out", ExportChildren: true, Concurrency: concurrency}
 	crawler := newCrawlerWithDependencies(source, staticRenderer{}, output, options)
 	root := mkdocs.New("root", "root")
-	err := crawler.crawlConfluence(context.Background(), 0, "docs", "root", "", root)
+	err := crawler.crawlConfluence(context.Background(), pageRequest{
+		level:     0,
+		outputDir: "docs",
+		pageID:    "root",
+		mkDoc:     root,
+	})
 	return root, output, err
 }
 

@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/mkdocs"
 )
 
 type includeTestSource struct {
@@ -116,8 +116,13 @@ func TestCrawlerExpandsIncludeAndExcerptIncludeMacros(t *testing.T) {
 		files: map[string][]byte{"/shared.png": []byte("image data")},
 	}
 	options := ExportOptions{OutputDir: t.TempDir()}
-	crawler := newCrawler(source, options)
-	if err := crawler.crawlConfluence(context.Background(), 0, "docs", "root", "", mkdocs.New("root", "root")); err != nil {
+	crawler := newTestCrawler(source, options)
+	if err := crawler.crawlConfluence(context.Background(), pageRequest{
+		level:     0,
+		outputDir: "docs",
+		pageID:    "root",
+		mkDoc:     mkdocs.New("root", "root"),
+	}); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)
 	}
 
@@ -161,7 +166,7 @@ func TestExcerptIncludeRequiresExcerptMacro(t *testing.T) {
 		refs: map[string]string{"LIB\x00Shared": "shared"},
 	}
 
-	_, err := renderConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
+	_, err := renderTestConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
 	if err == nil || !strings.Contains(err.Error(), "page has no excerpt macro") {
 		t.Fatalf("expandPage() error = %v, want missing excerpt error", err)
 	}
@@ -177,7 +182,7 @@ func TestIncludePageReferenceUsesSpaceKeyFromRiPage(t *testing.T) {
 			"target": {ID: "target", Body: goconfluence.Body{Storage: goconfluence.Storage{Value: `<ac:structured-macro ac:name="excerpt"><ac:rich-text-body><p>Outbox excerpt</p></ac:rich-text-body></ac:structured-macro>`}}},
 		},
 	}
-	result, err := renderConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
+	result, err := renderTestConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +202,7 @@ func TestIncludeExpansionRejectsCycles(t *testing.T) {
 	}
 	source := &includeTestSource{pages: map[string]*goconfluence.Content{"root": page}}
 
-	_, err := renderConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
+	_, err := renderTestConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
 	if err == nil || !strings.Contains(err.Error(), "include cycle detected") {
 		t.Fatalf("expandPage() error = %v, want include cycle error", err)
 	}

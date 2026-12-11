@@ -22,26 +22,6 @@ const (
 	SpanBehaviorMirror SpanCellBehavior = "mirror"
 )
 
-// WithSpanCellBehavior configures how cells affected by colspan/rowspan attributes
-// should be rendered. When a cell spans multiple columns or rows, the affected cells
-// can either be empty or contain the same content as the original cell.
-func WithSpanCellBehavior(behavior SpanCellBehavior) Option {
-	return func(p *tablePlugin) error {
-		switch behavior {
-		case "":
-			// TODO: should we allow empty string?
-			return nil
-
-		case SpanBehaviorEmpty, SpanBehaviorMirror:
-			p.spanCellBehavior = behavior
-			return nil
-
-		default:
-			return fmt.Errorf("unknown value %q for span cell behavior", behavior)
-		}
-	}
-}
-
 // NewlineBehavior selects how newlines inside cells are rendered.
 type NewlineBehavior string
 
@@ -105,39 +85,6 @@ func WithCellPaddingBehavior(behavior CellPaddingBehavior) Option {
 		default:
 			return fmt.Errorf("unknown value %q for cell padding behavior", behavior)
 		}
-	}
-}
-
-// WithSkipEmptyRows configures the table plugin to omit empty rows from the output.
-// An empty row is defined as a row where all cells contain no content or only whitespace.
-// When set to true, empty rows will be omitted from the output. When false (default),
-// all rows are preserved.
-func WithSkipEmptyRows(skip bool) Option {
-	return func(p *tablePlugin) error {
-		p.skipEmptyRows = skip
-		return nil
-	}
-}
-
-// WithHeaderPromotion configures whether the first row should be treated as a header
-// when the table has no explicit header row (e.g. <th> elements). When set to true, the
-// first row will be converted to a header row with separator dashes. When false (default),
-// all rows are treated as regular content.
-func WithHeaderPromotion(promote bool) Option {
-	return func(p *tablePlugin) error {
-		p.promoteFirstRowToHeader = promote
-		return nil
-	}
-}
-
-// WithPresentationTables configures whether tables marked with role="presentation"
-// should be converted to markdown. When set to true, presentation tables will be
-// converted like regular tables. When false (default), these tables are skipped
-// since they typically represent layout rather than semantic content.
-func WithPresentationTables(convert bool) Option {
-	return func(p *tablePlugin) error {
-		p.convertPresentationTables = convert
-		return nil
 	}
 }
 

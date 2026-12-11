@@ -9,8 +9,8 @@ import (
 	"github.com/rs/zerolog"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/flavor"
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/flavor"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 const (

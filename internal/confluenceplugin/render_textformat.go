@@ -7,7 +7,7 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/flavor"
+	"github.com/c4rth/conf2md/internal/flavor"
 )
 
 // textFormatTag maps inline formatting tags to the Markdown delimiter wrapped around their content.

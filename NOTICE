@@ -1,0 +1,99 @@
+Third-party notices
+===================
+
+This file records known third-party origins and licensing. The root LICENSE
+applies to this repository's original work; it does not change the terms of
+third-party material listed below.
+
+html-to-markdown table plugin
+-----------------------------
+
+The local package `internal/tableplugin` is adapted from the table plugin in
+`github.com/JohannesKaufmann/html-to-markdown`, version v2.5.2:
+https://github.com/JohannesKaufmann/html-to-markdown/tree/v2.5.2/plugin/table
+
+The upstream project is MIT-licensed. Local changes adapt the plugin to this
+application and include its configured table-rendering behavior. To update,
+compare the local package with the pinned upstream version, record the upstream
+revision, and manually carry forward the local adaptations. Run
+`go test ./internal/tableplugin` after changes.
+
+MIT License
+
+Copyright (c) 2018 Johannes Kaufmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+confluence-go-api
+-----------------
+
+The local package `internal/goconfluence` contains code corresponding to
+`Virtomize/confluence-go-api`:
+https://github.com/Virtomize/confluence-go-api
+
+The upstream project is MIT-licensed. The local package has application-specific
+adaptations; its exact upstream revision has not been identified. To update,
+compare against a recorded upstream commit, review differences before porting
+changes, and run `go test ./internal/goconfluence`.
+
+The MIT license notice is:
+
+The MIT License
+
+Copyright (c) 2018 Carsten Seeger
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Gliffy translation data
+-----------------------
+
+`internal/gliffy/gliffyMapping.properties` contains entries matching the
+historical `gliffyTranslation.properties` in the `yousafgill/draw.io` repository:
+https://github.com/yousafgill/draw.io/blob/master/src/com/mxgraph/io/gliffy/importer/gliffyTranslation.properties
+
+The exact source revision and provenance of the full local mapping have not
+been established. The upstream repository states that draw.io is dual-licensed
+under GPLv3 or a commercial mxGraph license:
+https://github.com/yousafgill/draw.io#license
+
+The local mapping has 4,207 entries; 1,089 of the 1,112 keys in the historical
+source file also appear locally. This overlap supports a connection but does
+not establish the provenance or license of every local entry.
+
+This differs from this repository's root MIT license and is not resolved by
+this notice. Confirm the applicable rights before distributing this mapping or
+derivative material. The local file also contains entries beyond those in the
+historical source. To update it, compare against a recorded upstream revision,
+review each local difference, and run `go test ./internal/gliffy`.

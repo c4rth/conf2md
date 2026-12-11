@@ -3,9 +3,9 @@ package confluenceplugin
 import (
 	"strings"
 
-	"conf2md/internal/bufpool"
-	"conf2md/internal/emoji"
-	"conf2md/internal/storage"
+	"github.com/c4rth/conf2md/internal/bufpool"
+	"github.com/c4rth/conf2md/internal/emoji"
+	"github.com/c4rth/conf2md/internal/storage"
 
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"

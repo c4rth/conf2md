@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func TestSplitReportColumnsSupportsQuotedCommas(t *testing.T) {

@@ -1,15 +1,17 @@
-package converter
+package exporter
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/storage"
 )
 
 // ExportOptions contains the choices that affect a Markdown export.
@@ -32,8 +34,10 @@ func (o ExportOptions) workers() int {
 
 // ConvertConfluenceToMarkdown exports a page tree to Markdown files and returns a PartialSuccessError when some items failed.
 func ConvertConfluenceToMarkdown(ctx context.Context, options ExportOptions, source PageSource) error {
-	return convertToMarkdown(ctx, options, source, filesystemOutputWriter{})
+	return convertToMarkdown(ctx, options, source, storage.FileSystem{})
 }
+
+var _ OutputWriter = storage.FileSystem{}
 
 func convertToMarkdown(ctx context.Context, options ExportOptions, source PageSource, output OutputWriter) error {
 	logger := options.Logger
@@ -72,7 +76,7 @@ func convertLocal(ctx context.Context, options ExportOptions, output OutputWrite
 	fileFullPath := options.Page
 	fileName := filepath.Base(fileFullPath)
 	logger.Info().Str("file", fileFullPath).Msg("reading local file")
-	content, err := output.ReadFile(fileFullPath)
+	content, err := os.ReadFile(fileFullPath)
 	if err != nil {
 		return fmt.Errorf("opening file '%s': %w", fileFullPath, err)
 	}

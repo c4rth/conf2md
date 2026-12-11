@@ -8,7 +8,7 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func (r *Resolver) include(ctx context.Context, macro *html.Node, space string) (*html.Node, *goconfluence.Content, error) {
@@ -51,7 +51,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 		if ok {
 			pageID = id
 		} else {
-			value, err := r.do(ctx, "reference\x00"+refKey, func() (any, error) {
+			resolvedID, err := call(r, ctx, "reference\x00"+refKey, func() (string, error) {
 				r.mu.Lock()
 				id, ok := r.refs[refKey]
 				r.mu.Unlock()
@@ -61,7 +61,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 
 				id, err := r.source.ResolvePageID(ctx, space, title)
 				if err != nil {
-					return nil, fmt.Errorf("finding page %q in space %q: %w", title, space, err)
+					return "", fmt.Errorf("finding page %q in space %q: %w", title, space, err)
 				}
 				r.mu.Lock()
 				r.refs[refKey] = id
@@ -71,11 +71,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 			if err != nil {
 				return nil, err
 			}
-			var valid bool
-			pageID, valid = value.(string)
-			if !valid {
-				return nil, fmt.Errorf("finding page %q in space %q returned an invalid result", title, space)
-			}
+			pageID = resolvedID
 		}
 	}
 	page, err := r.getPage(ctx, pageID)

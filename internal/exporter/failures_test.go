@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func TestFailureCollector(t *testing.T) {

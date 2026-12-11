@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -10,10 +10,10 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/gliffy"
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/storage"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/gliffy"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/storage"
 )
 
 // PartialSuccessError reports errors that did not prevent the export from
@@ -251,9 +251,8 @@ func (e *attachmentExporter) downloadAttachment(ctx context.Context, outputDir s
 	}
 
 	streamer, canStream := e.source.(attachmentStreamer)
-	writer, canWrite := e.output.(streamingOutputWriter)
-	if canStream && canWrite && mediaType != gliffyMediaType {
-		err := writer.WriteFileStream(filePath, func(w io.Writer) error {
+	if canStream && mediaType != gliffyMediaType {
+		err := e.output.WriteFileStream(filePath, func(w io.Writer) error {
 			return streamer.GetAttachmentTo(ctx, attachment.Links.Download, w)
 		})
 		if err != nil {

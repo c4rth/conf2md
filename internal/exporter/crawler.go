@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -10,13 +10,13 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/mkdocs"
 )
 
-// Crawler holds the dependencies shared by a Confluence export.
-type Crawler struct {
+// crawler holds the dependencies shared by a Confluence export.
+type crawler struct {
 	source      PageSource
 	renderer    MarkdownRenderer
 	output      OutputWriter
@@ -27,11 +27,7 @@ type Crawler struct {
 	logger      zerolog.Logger
 }
 
-func newCrawler(source PageSource, options ExportOptions) *Crawler {
-	return newCrawlerWithOutput(source, options, filesystemOutputWriter{})
-}
-
-func newCrawlerWithOutput(source PageSource, options ExportOptions, output OutputWriter) *Crawler {
+func newCrawlerWithOutput(source PageSource, options ExportOptions, output OutputWriter) *crawler {
 	renderer := markdownRenderer{
 		resolver:     confluenceplugin.NewResolver(source),
 		defaultSpace: options.Space,
@@ -40,9 +36,9 @@ func newCrawlerWithOutput(source PageSource, options ExportOptions, output Outpu
 	return newCrawlerWithDependencies(source, renderer, output, options)
 }
 
-func newCrawlerWithDependencies(source PageSource, renderer MarkdownRenderer, output OutputWriter, options ExportOptions) *Crawler {
+func newCrawlerWithDependencies(source PageSource, renderer MarkdownRenderer, output OutputWriter, options ExportOptions) *crawler {
 	logger := options.Logger.With().Str("component", "crawler").Logger()
-	crawler := &Crawler{
+	crawler := &crawler{
 		source:   source,
 		renderer: renderer,
 		output:   output,
@@ -66,10 +62,15 @@ func convertConfluence(ctx context.Context, options ExportOptions, source PageSo
 	if err != nil {
 		return err
 	}
-	return crawler.crawlConfluence(ctx, 0, "docs", pageID, "", mkDoc)
+	return crawler.crawlConfluence(ctx, pageRequest{
+		level:     0,
+		outputDir: "docs",
+		pageID:    pageID,
+		mkDoc:     mkDoc,
+	})
 }
 
-func (c *Crawler) retrievePageID(ctx context.Context) (string, error) {
+func (c *crawler) retrievePageID(ctx context.Context) (string, error) {
 	if c.options.Space == "" || isNumericPageID(c.options.Page) {
 		return c.options.Page, nil
 	}
@@ -102,9 +103,17 @@ type exportedPage struct {
 	referenced []string
 }
 
+type pageRequest struct {
+	level     int
+	outputDir string
+	pageID    string
+	pageName  string
+	mkDoc     *mkdocs.Node
+}
+
 // acquire takes one of the shared page-export slots. The slot is only held while a page itself is
 // exported and never while waiting for its children, so deep trees cannot deadlock.
-func (c *Crawler) acquire(ctx context.Context) (release func(), err error) {
+func (c *crawler) acquire(ctx context.Context) (release func(), err error) {
 	if c.slots == nil {
 		return func() {}, nil
 	}
@@ -116,7 +125,7 @@ func (c *Crawler) acquire(ctx context.Context) (release func(), err error) {
 	}
 }
 
-func (c *Crawler) crawlConfluence(ctx context.Context, level int, outputDir string, pageID string, pageName string, mkDoc *mkdocs.Node) error {
+func (c *crawler) crawlConfluence(ctx context.Context, request pageRequest) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -125,7 +134,7 @@ func (c *Crawler) crawlConfluence(ctx context.Context, level int, outputDir stri
 	if err != nil {
 		return err
 	}
-	page, err := c.exportPage(ctx, level, outputDir, pageID, pageName, mkDoc, &failures)
+	page, err := c.exportPage(ctx, request, &failures)
 	release()
 	// Included pages are only needed until this page's subtree is finished.
 	if releaser, ok := c.renderer.(pageReleaser); ok {
@@ -136,7 +145,7 @@ func (c *Crawler) crawlConfluence(ctx context.Context, level int, outputDir stri
 	}
 
 	if c.options.ExportChildren {
-		err := failures.tolerate(ctx, c.downloadChildren(ctx, level, page.outputDir, page.mkDoc, page.content))
+		err := failures.tolerate(ctx, c.downloadChildren(ctx, request.level, page.outputDir, page.mkDoc, page.content))
 		if err != nil {
 			return fmt.Errorf("downloading child pages for page '%s': %w", page.content.Title, err)
 		}
@@ -146,15 +155,15 @@ func (c *Crawler) crawlConfluence(ctx context.Context, level int, outputDir stri
 
 // exportPage fetches, converts and writes one page and downloads its attachments. The returned
 // page lists the referenced pages even when an error occurs.
-func (c *Crawler) exportPage(ctx context.Context, level int, outputDir string, pageID string, pageName string, mkDoc *mkdocs.Node, failures *failureCollector) (exportedPage, error) {
-	content, err := c.source.GetPage(ctx, pageID, c.options.ExportChildren)
+func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures *failureCollector) (exportedPage, error) {
+	content, err := c.source.GetPage(ctx, request.pageID, c.options.ExportChildren)
 	if err != nil {
 		return exportedPage{}, err
 	}
 	if c.options.DumpJSON {
-		jsonFile := filepath.Join(c.options.OutputDir, "json", pageID+".json")
+		jsonFile := filepath.Join(c.options.OutputDir, "json", request.pageID+".json")
 		if err := c.output.WriteJSONFile(jsonFile, content); err != nil {
-			c.logger.Error().Err(err).Msgf("failed to write page '%s' JSON to '%s'", pageID, jsonFile)
+			c.logger.Error().Err(err).Msgf("failed to write page '%s' JSON to '%s'", request.pageID, jsonFile)
 		}
 
 	}
@@ -162,10 +171,10 @@ func (c *Crawler) exportPage(ctx context.Context, level int, outputDir string, p
 	if content.Children != nil {
 		children = content.Children.Page
 	}
-	outputDir, filename := pageOutputLocation(content, children, level, outputDir, pageName)
-	c.logger.Info().Str("page_id", content.ID).Int("depth", level).Msgf("converting page %s", content.Title)
+	outputDir, filename := pageOutputLocation(content, children, request.level, request.outputDir, request.pageName)
+	c.logger.Info().Str("page_id", content.ID).Int("depth", request.level).Msgf("converting page %s", content.Title)
 	c.logger.Debug().Msgf("source for page %s:\n%s", content.Title, content.Body.Storage.Value)
-	childMkDoc, rendered, err := c.pages.convertAndWritePage(ctx, content, outputDir, filename, mkDoc)
+	childMkDoc, rendered, err := c.pages.convertAndWritePage(ctx, content, outputDir, filename, request.mkDoc)
 	if err != nil {
 		return exportedPage{}, err
 	}
@@ -185,7 +194,7 @@ func (c *Crawler) exportPage(ctx context.Context, level int, outputDir string, p
 	return page, nil
 }
 
-func (c *Crawler) downloadChildren(ctx context.Context, level int, outputDir string, mkDoc *mkdocs.Node, content *goconfluence.Content) error {
+func (c *crawler) downloadChildren(ctx context.Context, level int, outputDir string, mkDoc *mkdocs.Node, content *goconfluence.Content) error {
 	c.logger.Info().Str("page_id", content.ID).Msgf("checking child pages for page: %s", content.Title)
 	if content.Children == nil {
 		return nil
@@ -212,7 +221,13 @@ func (c *Crawler) downloadChildren(ctx context.Context, level int, outputDir str
 	crawl := func(ctx context.Context, i int) error {
 		child := children.Results[i]
 		c.logger.Info().Str("page_id", child.ID).Msgf("found child page: %s", child.Title)
-		return c.crawlConfluence(ctx, level+1, outputDir, child.ID, childNames[i], holders[i])
+		return c.crawlConfluence(ctx, pageRequest{
+			level:     level + 1,
+			outputDir: outputDir,
+			pageID:    child.ID,
+			pageName:  childNames[i],
+			mkDoc:     holders[i],
+		})
 	}
 
 	var failures failureCollector

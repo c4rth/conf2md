@@ -34,14 +34,14 @@ func convertGliffyV1(input []byte) (Result, error) {
 	if diagramv1.Stage.Background == "" {
 		diagramv1.Stage.Background = "#FFFFFF"
 	}
-	return convertDiagram(
-		diagramv1.Stage.Objects,
-		diagramv1.Stage.Layers,
-		diagramv1.Stage.Background,
-		diagramv1.Stage.GridOn,
-		diagramv1.Stage.DrawingGuidesOn,
-		diagramv1.EmbeddedResources.Resources,
-	)
+	return convertDiagram(diagramInput{
+		objects:         diagramv1.Stage.Objects,
+		layers:          diagramv1.Stage.Layers,
+		background:      diagramv1.Stage.Background,
+		gridOn:          diagramv1.Stage.GridOn,
+		drawingGuidesOn: diagramv1.Stage.DrawingGuidesOn,
+		resources:       diagramv1.EmbeddedResources.Resources,
+	})
 }
 
 func convertGliffyV2(input []byte) (Result, error) {
@@ -65,14 +65,14 @@ func convertGliffyV2(input []byte) (Result, error) {
 	if page.Scene.Background == "" {
 		page.Scene.Background = "#FFFFFF"
 	}
-	return convertDiagram(
-		page.Scene.Objects,
-		page.Scene.Layers,
-		page.Scene.Background,
-		page.Scene.GridOn,
-		page.Scene.DrawingGuidesOn,
-		diagramv2.Resources,
-	)
+	return convertDiagram(diagramInput{
+		objects:         page.Scene.Objects,
+		layers:          page.Scene.Layers,
+		background:      page.Scene.Background,
+		gridOn:          page.Scene.GridOn,
+		drawingGuidesOn: page.Scene.DrawingGuidesOn,
+		resources:       diagramv2.Resources,
+	})
 }
 
 func getGliffyVersion(jsonData []byte) (string, error) {

@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -9,11 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"conf2md/internal/config"
-	"conf2md/internal/confluence"
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/goconfluence"
-	"conf2md/internal/mkdocs"
+	"github.com/c4rth/conf2md/internal/config"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/mkdocs"
 )
 
 func TestCrawlerRendersPagePropertiesReport(t *testing.T) {
@@ -64,7 +63,12 @@ func TestCrawlerRendersPagePropertiesReport(t *testing.T) {
 	options := ExportOptions{OutputDir: t.TempDir(), Markdown: config.MarkdownGFM}
 	crawler := newCrawlerWithDependencies(source, markdownRenderer{resolver: confluenceplugin.NewResolver(source)}, output, options)
 
-	if err := crawler.crawlConfluence(context.Background(), 0, "docs", "root", "", mkdocs.New("root", "root")); err != nil {
+	if err := crawler.crawlConfluence(context.Background(), pageRequest{
+		level:     0,
+		outputDir: "docs",
+		pageID:    "root",
+		mkDoc:     mkdocs.New("root", "root"),
+	}); err != nil {
 		t.Fatalf("crawlConfluence() error = %v", err)
 	}
 	markdown := string(output.files[filepath.Join(options.OutputDir, "docs", "index.md")])
@@ -110,14 +114,11 @@ func TestDetailsSummaryFetchesBodiesOnlyThroughSearch(t *testing.T) {
 		})
 	}))
 	defer server.Close()
-	api, err := goconfluence.NewAPIWithClient(server.URL, server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := newTestConfluenceSource(t, server)
 	root := testPage("root", "DOCS", `<ac:structured-macro ac:name="detailssummary">
 		<ac:parameter ac:name="cql">type = page</ac:parameter></ac:structured-macro>`)
-	result, err := renderConfluencePage(t.Context(), root, config.MarkdownGFM,
-		confluenceplugin.NewResolver(confluence.NewSource(api)), "")
+	result, err := renderTestConfluencePage(t.Context(), root, config.MarkdownGFM,
+		confluenceplugin.NewResolver(source), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestDetailsSummaryUsesConfiguredHeadings(t *testing.T) {
 	}
 	source.search.Results[0].Body = &source.pages["pattern"].Body
 	source.search.Results[0].Title = source.pages["pattern"].Title
-	result, err := renderConfluencePage(context.Background(), root, config.MarkdownGFM, confluenceplugin.NewResolver(source), "")
+	result, err := renderTestConfluencePage(context.Background(), root, config.MarkdownGFM, confluenceplugin.NewResolver(source), "")
 	if err != nil {
 		t.Fatal(err)
 	}

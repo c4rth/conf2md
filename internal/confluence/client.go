@@ -6,15 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 
 	"github.com/rs/zerolog"
 )
+
+// DefaultTimeout bounds each Confluence HTTP request.
+const DefaultTimeout = goconfluence.DefaultTimeout
 
 // APIOptions contains the connection settings needed to create a Confluence API client.
 type APIOptions struct {
@@ -24,32 +28,16 @@ type APIOptions struct {
 	Timeout     time.Duration
 	Concurrency int
 	Logger      zerolog.Logger
+	HTTPClient  *http.Client
 }
 
-// NewAPI builds a Confluence API client from the given options.
-func NewAPI(options APIOptions) (*goconfluence.API, error) {
-	api, err := goconfluence.NewAPI(options.BaseURL, options.APIPath, "", options.Token)
-	if err != nil {
-		return nil, err
-	}
-	api.SetLogger(options.Logger)
-	api.VerifyTLS(false)
-	api.SetTimeout(options.Timeout)
-	if options.Concurrency > 0 {
-		if err := api.SetMaxIdleConnsPerHost(options.Concurrency); err != nil {
-			return nil, fmt.Errorf("configuring HTTP connection pool: %w", err)
-		}
-	}
-	return api, nil
-}
-
-// GetPage fetches a page and, if requested, its descendants.
-func GetPage(ctx context.Context, api *goconfluence.API, pageID string, includeChildren bool) (*goconfluence.Content, error) {
+// getPage fetches a page and, if requested, its descendants.
+func (s *Source) getPage(ctx context.Context, pageID string, includeChildren bool) (*goconfluence.Content, error) {
 	expand := []string{"body.storage", "children.page", "space", "children.attachment.metadata"}
 	if includeChildren {
 		expand[1] = "children.page.extensions.position"
 	}
-	c, err := api.GetContentByID(ctx, pageID, goconfluence.ContentQuery{
+	c, err := s.api.GetContentByID(ctx, pageID, goconfluence.ContentQuery{
 		Expand: expand,
 		Limit:  200,
 	})
@@ -57,7 +45,7 @@ func GetPage(ctx context.Context, api *goconfluence.API, pageID string, includeC
 		return nil, fmt.Errorf("get content by ID: %w", err)
 	}
 	if includeChildren {
-		if err := populateOrderedChildPages(ctx, api, c); err != nil {
+		if err := s.populateOrderedChildPages(ctx, c); err != nil {
 			return nil, err
 		}
 	}
@@ -65,7 +53,7 @@ func GetPage(ctx context.Context, api *goconfluence.API, pageID string, includeC
 	return c, nil
 }
 
-func populateOrderedChildPages(ctx context.Context, api *goconfluence.API, page *goconfluence.Content) error {
+func (s *Source) populateOrderedChildPages(ctx context.Context, page *goconfluence.Content) error {
 	if page == nil || page.Children == nil || page.Children.Page == nil {
 		return nil
 	}
@@ -74,21 +62,21 @@ func populateOrderedChildPages(ctx context.Context, api *goconfluence.API, page 
 		return nil
 	}
 	if children.Links.Next != "" {
-		allChildren, err := api.CompleteChildContent(ctx, page.ID, "page", children)
+		allChildren, err := s.api.CompleteChildContent(ctx, page.ID, "page", children)
 		if err != nil {
 			return fmt.Errorf("get child pages for %s: %w", page.ID, err)
 		}
 		children = allChildren
 		page.Children.Page = children
 	}
-	SortChildPages(children.Results)
+	s.sortChildPages(children.Results)
 	return nil
 }
 
-// SortChildPages sorts Confluence child pages in the order shown in the Confluence sidebar:
+// sortChildPages sorts Confluence child pages in the order shown in the Confluence sidebar:
 // pages with an explicit numeric extensions.position come first (ascending), followed by
 // pages without an explicit position ("none" or null) sorted case-insensitively by title.
-func SortChildPages(children []goconfluence.Results) {
+func (s *Source) sortChildPages(children []goconfluence.Results) {
 	slices.SortStableFunc(children, func(a, b goconfluence.Results) int {
 		posA, hasPosA := childPagePosition(a)
 		posB, hasPosB := childPagePosition(b)
@@ -142,23 +130,23 @@ func childPagePosition(child goconfluence.Results) (int64, bool) {
 	return int64(f), true
 }
 
-// GetPageID resolves a page ID from a space key and page title.
-func GetPageID(ctx context.Context, api *goconfluence.API, spaceKey string, pageTitle string) (string, error) {
+// getPageID resolves a page ID from a space key and page title.
+func (s *Source) getPageID(ctx context.Context, spaceKey string, pageTitle string) (string, error) {
 	spaceKey = strings.Trim(spaceKey, `'"`)
 	pageTitle = strings.Trim(pageTitle, `'"`)
-	s, err := api.GetContent(ctx, goconfluence.ContentQuery{
+	results, err := s.api.GetContent(ctx, goconfluence.ContentQuery{
 		SpaceKey: spaceKey,
 		Title:    pageTitle,
 	})
 	if err != nil {
 		return "", fmt.Errorf("searching page ID: %w", err)
 	}
-	if len(s.Results) == 0 {
+	if len(results.Results) == 0 {
 		return "", fmt.Errorf("no page found with title '%s' in space '%s'", pageTitle, spaceKey)
 	}
-	if len(s.Results) > 1 {
-		logger := api.Logger()
+	if len(results.Results) > 1 {
+		logger := s.api.Logger()
 		logger.Warn().Str("title", pageTitle).Str("space", spaceKey).Msg("multiple pages found; using the first one")
 	}
-	return s.Results[0].ID, nil
+	return results.Results[0].ID, nil
 }

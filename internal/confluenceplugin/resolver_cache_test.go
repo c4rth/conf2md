@@ -6,8 +6,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func TestResolverParsesEachPageOnceAndReturnsCopies(t *testing.T) {
@@ -173,6 +174,68 @@ func TestResolverPageReferenceDeduplicatesConcurrentLookups(t *testing.T) {
 	}
 	if got := source.resolveCalls.Load(); got != 1 {
 		t.Errorf("ResolvePageID() calls = %d, want 1", got)
+	}
+}
+
+type observedWaiterContext struct {
+	context.Context
+	doneCalled chan struct{}
+	doneOnce   sync.Once
+}
+
+func (c *observedWaiterContext) Done() <-chan struct{} {
+	c.doneOnce.Do(func() { close(c.doneCalled) })
+	return c.Context.Done()
+}
+
+func TestResolverCallForwardsPanicsToWaiters(t *testing.T) {
+	resolver := NewResolver(nil)
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	leaderPanic := make(chan any, 1)
+	var unblockOnce sync.Once
+	releaseLeader := func() { unblockOnce.Do(func() { close(unblock) }) }
+	defer releaseLeader()
+
+	go func() {
+		defer func() { leaderPanic <- recover() }()
+		_, _ = call(resolver, t.Context(), "panic", func() (string, error) {
+			close(started)
+			<-unblock
+			panic("shared panic")
+		})
+	}()
+	<-started
+
+	waiterCtx := &observedWaiterContext{
+		Context:    t.Context(),
+		doneCalled: make(chan struct{}),
+	}
+	waiterPanic := make(chan any, 1)
+	go func() {
+		defer func() { waiterPanic <- recover() }()
+		_, _ = call(resolver, waiterCtx, "panic", func() (string, error) {
+			return "unexpected", nil
+		})
+	}()
+	select {
+	case <-waiterCtx.doneCalled:
+	case got := <-waiterPanic:
+		releaseLeader()
+		<-leaderPanic
+		t.Fatalf("waiter completed before joining the in-flight call with panic %v", got)
+	case <-time.After(5 * time.Second):
+		releaseLeader()
+		<-leaderPanic
+		t.Fatal("waiter did not join the in-flight call")
+	}
+	releaseLeader()
+
+	if got := <-leaderPanic; got != "shared panic" {
+		t.Errorf("leader panic = %v, want %q", got, "shared panic")
+	}
+	if got := <-waiterPanic; got != "shared panic" {
+		t.Errorf("waiter panic = %v, want %q", got, "shared panic")
 	}
 }
 

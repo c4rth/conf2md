@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+func newTestAPIWithClient(baseURL string, client *http.Client) (*API, error) {
+	api, err := NewAPI(baseURL, "", "", "")
+	if err != nil {
+		return nil, err
+	}
+	api.Client = client
+	return api, nil
+}
+
 func TestHTTPClientReusesWorkerConnectionsAndDecodesGzip(t *testing.T) {
 	const workers = 6
 	var arrived atomic.Int32

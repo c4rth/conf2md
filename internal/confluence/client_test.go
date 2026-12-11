@@ -9,18 +9,19 @@ import (
 	"reflect"
 	"testing"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
-func TestNewAPISizesConnectionPoolForWorkers(t *testing.T) {
+func TestNewSourceSizesConnectionPoolForWorkers(t *testing.T) {
 	const workers = 128
-	api, err := NewAPI(APIOptions{
+	source, err := NewSource(APIOptions{
 		BaseURL:     "https://example.test",
 		Concurrency: workers,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	api := source.api
 	for _, verifyTLS := range []bool{false, true} {
 		t.Run(fmt.Sprintf("verify-tls-%t", verifyTLS), func(t *testing.T) {
 			api.VerifyTLS(verifyTLS)
@@ -52,7 +53,7 @@ func TestSortChildPages(t *testing.T) {
 		{ID: "6", Title: "Beta"},
 	}
 
-	SortChildPages(children)
+	(&Source{}).sortChildPages(children)
 
 	got := make([]string, len(children))
 	for i, child := range children {
@@ -97,11 +98,11 @@ func TestGetPageOrdersExpandedChildrenWithoutExtraRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	api, err := goconfluence.NewAPIWithClient(server.URL, server.Client())
+	source, err := NewSource(APIOptions{BaseURL: server.URL, HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := GetPage(context.Background(), api, "100", true)
+	page, err := source.GetPage(context.Background(), "100", true)
 	if err != nil {
 		t.Fatalf("GetPage() error = %v", err)
 	}
@@ -150,11 +151,11 @@ func TestGetPageFetchesOnlyRemainingChildren(t *testing.T) {
 	}))
 	defer server.Close()
 
-	api, err := goconfluence.NewAPIWithClient(server.URL, server.Client())
+	source, err := NewSource(APIOptions{BaseURL: server.URL, HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := GetPage(context.Background(), api, "100", true)
+	page, err := source.GetPage(context.Background(), "100", true)
 	if err != nil {
 		t.Fatalf("GetPage() error = %v", err)
 	}

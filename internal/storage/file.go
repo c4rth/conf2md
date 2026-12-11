@@ -127,6 +127,29 @@ func WriteFileStream(filePath string, write func(io.Writer) error) error {
 	return writeFileAtomic(filePath, write, false)
 }
 
+// FileSystem provides filesystem-backed file operations.
+type FileSystem struct{}
+
+// WriteFile atomically replaces filePath with data, creating parent directories.
+func (FileSystem) WriteFile(filePath string, data []byte) error {
+	return WriteFile(filePath, data)
+}
+
+// WriteFileStream creates filePath from the data produced by write.
+func (FileSystem) WriteFileStream(filePath string, write func(io.Writer) error) error {
+	return WriteFileStream(filePath, write)
+}
+
+// WriteJSONFile writes value to filePath as indented JSON.
+func (FileSystem) WriteJSONFile(filePath string, value any) error {
+	return WriteJSONFile(filePath, value)
+}
+
+// RemoveDir removes dirName below basePath.
+func (FileSystem) RemoveDir(basePath, dirName string) error {
+	return RemoveDir(basePath, dirName)
+}
+
 func writeFileAtomic(filePath string, write func(io.Writer) error, preserveMode bool) error {
 	dir := filepath.Dir(filePath)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
@@ -182,11 +205,6 @@ func WriteJSONFile(filePath string, value any) error {
 		encoder.SetEscapeHTML(false)
 		return encoder.Encode(value)
 	})
-}
-
-// ReadFile returns the content of filePath.
-func ReadFile(filePath string) ([]byte, error) {
-	return os.ReadFile(filePath)
 }
 
 // RemoveDir removes dirName below basePath.

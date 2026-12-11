@@ -11,58 +11,80 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/marker"
 	"golang.org/x/net/html"
 
-	"conf2md/internal/bufpool"
-	"conf2md/internal/storage"
+	"github.com/c4rth/conf2md/internal/bufpool"
+	"github.com/c4rth/conf2md/internal/storage"
 )
+
+type macroRenderer func(*Plugin, converter.Context, converter.Writer, *html.Node) converter.RenderStatus
+
+var macroRenderers = map[string]macroRenderer{
+	"include":         (*Plugin).renderMacroInclude,
+	"excerpt-include": (*Plugin).renderMacroInclude,
+	"detailssummary":  (*Plugin).renderMacroDetailsSummary,
+	"info":            admonitionRenderer("info"),
+	"warning":         admonitionRenderer("warning"),
+	"note":            admonitionRenderer("note"),
+	"tip":             admonitionRenderer("tip"),
+	"success":         admonitionRenderer("success"),
+	"error":           admonitionRenderer("error"),
+	"anchor": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroAnchor(w, node)
+	},
+	"excerpt": (*Plugin).renderMacroExcerpt,
+	"status": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroStatus(w, node)
+	},
+	"code": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroCode(w, node)
+	},
+	"noformat": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroCode(w, node)
+	},
+	"expand": (*Plugin).renderMacroExpand,
+	"gliffy": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroGliffy(w, node)
+	},
+	"sp-infobulle": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroSpInfobulle(w, node)
+	},
+	"toc": func(cp *Plugin, _ converter.Context, _ converter.Writer, _ *html.Node) converter.RenderStatus {
+		return cp.renderMacroToc("toc")
+	},
+	"underconstruction": func(cp *Plugin, ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroUnderConstruction(ctx, w, node, "underconstruction")
+	},
+	"view-file": func(cp *Plugin, _ converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroViewFile(w, node)
+	},
+	"tabs-group": func(cp *Plugin, _ converter.Context, _ converter.Writer, _ *html.Node) converter.RenderStatus {
+		return cp.renderMacroTabsGroup("tabs-group")
+	},
+	"tab-pane":            (*Plugin).renderMacroTabNav,
+	"horizontal-nav-item": (*Plugin).renderMacroTabNav,
+	"panel":               (*Plugin).renderMacroPanel,
+	"section":             (*Plugin).renderMacroSection,
+	"details":             (*Plugin).renderMacroDetails,
+}
+
+func admonitionRenderer(name string) macroRenderer {
+	return func(cp *Plugin, ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+		return cp.renderMacroAdmonition(ctx, w, node, name)
+	}
+}
 
 func (cp *Plugin) renderAcStructuredMacro(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	acName, found := dom.GetAttribute(node, "ac:name")
-	cp.logger.Debug().Str("name", acName).Msg("found structured macro")
-	if found {
-		switch acName {
-		case "include", "excerpt-include":
-			return cp.renderMacroInclude(ctx, w, node)
-		case "detailssummary":
-			return cp.renderMacroDetailsSummary(ctx, w, node)
-		case "info", "warning", "note", "tip", "success", "error":
-			return cp.renderMacroAdmonition(ctx, w, node, acName)
-		case "anchor":
-			return cp.renderMacroAnchor(w, node)
-		case "excerpt":
-			return cp.renderMacroExcerpt(ctx, w, node)
-		case "status":
-			return cp.renderMacroStatus(w, node)
-		case "code", "noformat":
-			return cp.renderMacroCode(w, node)
-		case "expand":
-			return cp.renderMacroExpand(ctx, w, node)
-		case "gliffy":
-			return cp.renderMacroGliffy(w, node)
-		case "sp-infobulle":
-			return cp.renderMacroSpInfobulle(w, node)
-		case "toc":
-			return cp.renderMacroToc(acName)
-		case "underconstruction":
-			return cp.renderMacroUnderConstruction(ctx, w, node, acName)
-		case "view-file":
-			return cp.renderMacroViewFile(w, node)
-		case "tabs-group":
-			return cp.renderMacroTabsGroup(acName)
-		case "tab-pane", "horizontal-nav-item":
-			return cp.renderMacroTabNav(ctx, w, node)
-		case "panel":
-			return cp.renderMacroPanel(ctx, w, node)
-		case "section":
-			return cp.renderMacroSection(ctx, w, node)
-		case "details":
-			return cp.renderMacroDetails(ctx, w, node)
-		default:
-			if strings.Contains(acName, "nav-grou") {
-				return cp.renderMacroTabsGroup(acName)
-			}
-			cp.logger.Warn().Str("name", acName).Msg("unknown macro")
-		}
+	if !found {
+		return converter.RenderSuccess
 	}
+	cp.logger.Debug().Str("name", acName).Msg("found structured macro")
+	if render, ok := macroRenderers[acName]; ok {
+		return render(cp, ctx, w, node)
+	}
+	if strings.Contains(acName, "nav-grou") {
+		return cp.renderMacroTabsGroup(acName)
+	}
+	cp.logger.Warn().Str("name", acName).Msg("unknown macro")
 	return converter.RenderSuccess
 }
 

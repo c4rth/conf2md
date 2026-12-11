@@ -1,12 +1,8 @@
 package confluenceplugin
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -15,43 +11,16 @@ import (
 // because their parent macro renders them.
 var renderedByParent = map[string]bool{"column": true}
 
-func dispatchedMacroNames(t *testing.T) map[string]bool {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "render_ac_structuredmacro.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := map[string]bool{}
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "renderAcStructuredMacro" {
-			continue
-		}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			clause, ok := n.(*ast.CaseClause)
-			if !ok {
-				return true
-			}
-			for _, expr := range clause.List {
-				if lit, ok := expr.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-					name, err := strconv.Unquote(lit.Value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					names[name] = true
-				}
-			}
-			return true
-		})
-	}
-	if len(names) == 0 {
-		t.Fatal("no macro names found in renderAcStructuredMacro")
+func dispatchedMacroNames() map[string]bool {
+	names := make(map[string]bool, len(macroRenderers))
+	for name := range macroRenderers {
+		names[name] = true
 	}
 	return names
 }
 
 // TestMacroDocsMatchDispatcher keeps MACROS_TAGS.md in sync with the
-// renderAcStructuredMacro switch.
+// macro renderer registry.
 func TestMacroDocsMatchDispatcher(t *testing.T) {
 	data, err := os.ReadFile("../../MACROS_TAGS.md")
 	if err != nil {
@@ -64,7 +33,7 @@ func TestMacroDocsMatchDispatcher(t *testing.T) {
 	for _, match := range code.FindAllStringSubmatch(doc, -1) {
 		documented[match[1]] = true
 	}
-	dispatched := dispatchedMacroNames(t)
+	dispatched := dispatchedMacroNames()
 
 	for name := range dispatched {
 		if !documented[name] {

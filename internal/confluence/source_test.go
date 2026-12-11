@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 func TestExpandedAttachmentsFetchOnlyRemainingPages(t *testing.T) {
@@ -26,11 +26,10 @@ func TestExpandedAttachmentsFetchOnlyRemainingPages(t *testing.T) {
 		})
 	}))
 	defer server.Close()
-	api, err := goconfluence.NewAPIWithClient(server.URL, server.Client())
+	source, err := NewSource(APIOptions{BaseURL: server.URL, HTTPClient: server.Client()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := NewSource(api)
 	expanded := &goconfluence.Search{
 		Limit: 1, Results: []goconfluence.Results{{ID: "first"}},
 		Links: goconfluence.SearchLinks{Next: "/content/page/child/attachment?start=1&limit=1"},

@@ -1,4 +1,4 @@
-package converter
+package exporter
 
 import (
 	"context"
@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"conf2md/internal/confluenceplugin"
-	"conf2md/internal/goconfluence"
+	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/goconfluence"
 )
 
 type testSource struct {
@@ -48,7 +48,7 @@ func testPage(id, space, content string) *goconfluence.Content {
 }
 
 func renderTestPage(source *testSource, page *goconfluence.Content) (string, []*goconfluence.Content, error) {
-	result, err := renderConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
+	result, err := renderTestConfluencePage(context.Background(), page, "", confluenceplugin.NewResolver(source), "")
 	return string(result.Markdown), result.ReferencedPages, err
 }
 
@@ -185,7 +185,7 @@ func TestMacroDispatcherPropagatesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	page := testPage("root", "ROOT", `<ac:structured-macro ac:name="include"/>`)
-	result, err := renderConfluencePage(ctx, page, "", nil, "")
+	result, err := renderTestConfluencePage(ctx, page, "", nil, "")
 	if !errors.Is(err, context.Canceled) || len(result.Markdown) != 0 {
 		t.Fatalf("canceled conversion = %q, %v", result.Markdown, err)
 	}
