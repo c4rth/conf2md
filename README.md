@@ -83,23 +83,24 @@ If present, `.env` in the current working directory is loaded automatically:
 All options use the same precedence: explicit flags, environment variables,
 `.env`, `config.yaml` (or another Viper-supported `config` file in the current
 directory), then flag defaults. Existing environment variables are not
-overwritten by `.env`. Explicit boolean flags such as `--children=false`
+overwritten by `.env`. Explicit boolean flags such as `--recursive=false`
 override environment/config values.
 
-| Flag / config key | Environment variable | Default |
+| Flag (short alias) | Environment variable | Default |
 |---|---|---|
 | `url` (`-u`) | `CONF2MD_URL` | empty (required) |
-| `cloud` | `CONF2MD_CLOUD` | empty (use the page URL's host) |
-| `output` | `CONF2MD_OUTPUT` | `output` |
-| `api` | `CONF2MD_API` | `/rest/api` |
-| `token` | `CONF2MD_TOKEN` | empty |
-| `children` | `CONF2MD_CHILDREN` | `true` |
-| `local` | `CONF2MD_LOCAL` | `false` |
-| `markdown` | `CONF2MD_MARKDOWN` | `pymdownx` (or `gfm`) |
-| `log-level` | `CONF2MD_LOG_LEVEL` | `info` |
-| `dump-json` | `CONF2MD_DUMP_JSON` | `false` |
-| `timeout` | `CONF2MD_TIMEOUT` | `2m` |
-| `concurrency` | `CONF2MD_CONCURRENCY` | `4` |
+| `cloud` (`-c`) | `CONF2MD_CLOUD` | empty (use the page URL's host) |
+| `output` (`-o`) | `CONF2MD_OUTPUT` | `output` |
+| `api` (`-a`) | `CONF2MD_API` | `/rest/api` |
+| `token` (`-t`) | `CONF2MD_TOKEN` | empty |
+| `recursive` (`-r`) | `CONF2MD_RECURSIVE` | `true` |
+| `markdown` (`-m`) | `CONF2MD_MARKDOWN` | `pymdownx` (or `gfm`) |
+| `log-level` (long only) | `CONF2MD_LOG_LEVEL` | `info` |
+| `dump-json` (long only) | `CONF2MD_DUMP_JSON` | `false` |
+| `timeout` (long only) | `CONF2MD_TIMEOUT` | `2m` |
+| `concurrency` (long only) | `CONF2MD_CONCURRENCY` | `4` |
+
+Running without parameters, or with invalid parameters, displays the help.
 
 Pass the full Confluence page URL:
 
@@ -109,15 +110,16 @@ conf2md -u 'https://wiki.example.org:8443/spaces/DOCS/pages/12345/Getting+Starte
 
 This exports page `12345` in space `DOCS` from `https://wiki.example.org:8443`.
 The title, query string, and fragment are not needed. If Confluence is hosted
-under a path such as `/wiki`, keep that prefix in the URL. In local mode, pass
-the HTML file path instead: `conf2md --local -u page.html`.
+under a path such as `/wiki`, keep that prefix in the URL. A URL that does not
+start with `http` is treated as a local file path, for example:
+`conf2md -u page.html`.
 
 For Confluence Cloud through the Atlassian API gateway, set `--cloud` to the
 gateway tenant endpoint. The space key and page ID are still extracted from
 `--url`; API requests use the gateway endpoint with `/wiki/rest/api`:
 
 ```sh
-conf2md --cloud 'https://api.atlassian.com/ex/confluence/<cloud-id>' \
+conf2md -c 'https://api.atlassian.com/ex/confluence/<cloud-id>' \
   -u 'https://<site>.atlassian.net/wiki/spaces/DOCS/pages/12345/Getting+Started'
 ```
 

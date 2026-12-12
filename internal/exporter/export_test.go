@@ -345,7 +345,7 @@ func TestCrawlConfluencePreservesParentAndChildMarkdown(t *testing.T) {
 	}))
 	defer server.Close()
 	source := newTestConfluenceSource(t, server)
-	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
+	options := ExportOptions{OutputDir: t.TempDir(), Recursive: true}
 	root := mkdocs.New("root", "root")
 	crawler := newTestCrawler(source, options)
 	var logs bytes.Buffer
@@ -441,7 +441,7 @@ func TestCrawlConfluencePreservesConfluenceChildPageOrderInMkDocs(t *testing.T) 
 	defer server.Close()
 
 	source := newTestConfluenceSource(t, server)
-	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
+	options := ExportOptions{OutputDir: t.TempDir(), Recursive: true}
 	root := mkdocs.New("root", "root")
 	if err := newTestCrawler(source, options).crawlConfluence(context.Background(), pageRequest{
 		level:     0,
@@ -559,7 +559,7 @@ func TestCrawlConfluenceStopsWhenContextIsCancelled(t *testing.T) {
 	}))
 	defer server.Close()
 	source := newTestConfluenceSource(t, server)
-	options := ExportOptions{OutputDir: t.TempDir(), ExportChildren: true}
+	options := ExportOptions{OutputDir: t.TempDir(), Recursive: true}
 	err := newTestCrawler(source, options).crawlConfluence(ctx, pageRequest{
 		level:     0,
 		outputDir: "docs",
@@ -969,8 +969,8 @@ func TestCrawlerHandlesMissingExpandedChildren(t *testing.T) {
 		json:  make(map[string]any),
 	}
 	crawler := newCrawlerWithDependencies(source, &recordingMarkdownRenderer{}, output, ExportOptions{
-		OutputDir:      "out",
-		ExportChildren: true,
+		OutputDir: "out",
+		Recursive: true,
 	})
 
 	err := crawler.crawlConfluence(context.Background(), pageRequest{

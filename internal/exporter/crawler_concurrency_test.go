@@ -67,7 +67,7 @@ func (staticRenderer) Render(context.Context, *goconfluence.Content, string) (Re
 func crawlTestTree(t *testing.T, source *treeTestSource, concurrency int) (*mkdocs.Node, *lockedTestWriter, error) {
 	t.Helper()
 	output := &lockedTestWriter{files: map[string][]byte{}, json: map[string]any{}}
-	options := ExportOptions{OutputDir: "out", ExportChildren: true, Concurrency: concurrency}
+	options := ExportOptions{OutputDir: "out", Recursive: true, Concurrency: concurrency}
 	crawler := newCrawlerWithDependencies(source, staticRenderer{}, output, options)
 	root := mkdocs.New("root", "root")
 	err := crawler.crawlConfluence(context.Background(), pageRequest{

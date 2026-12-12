@@ -50,13 +50,16 @@ func TestLogExecutionErrorUsesInjectedLogger(t *testing.T) {
 	}
 }
 
-func TestUsageErrorsReturnUsageExitCodeWithoutPrintingHelp(t *testing.T) {
+func TestUsageErrorsShowHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
 	tests := []struct {
 		name string
 		args []string
 		want string
 	}{
 		{name: "unknown flag", args: []string{"--unknown"}, want: "unknown flag"},
+		{name: "removed children flag", args: []string{"--children"}, want: "unknown flag"},
+		{name: "removed local flag", args: []string{"--local"}, want: "unknown flag"},
 		{name: "missing URL", args: []string{"--url", ""}, want: "url is required"},
 		{name: "base URL only", args: []string{"--url", "https://wiki.example.org"}, want: "/spaces/<space>/pages/"},
 		{name: "removed space flag", args: []string{"--space", "DOCS"}, want: "unknown flag"},
@@ -83,10 +86,28 @@ func TestUsageErrorsReturnUsageExitCodeWithoutPrintingHelp(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("Execute() error = %q, want it to contain %q", err, tt.want)
 			}
-			if stdout.Len() != 0 || stderr.Len() != 0 {
-				t.Errorf("usage error printed output: stdout=%q stderr=%q", stdout.String(), stderr.String())
+			if !strings.Contains(stdout.String(), "Usage:") || !strings.Contains(stdout.String(), "--url") {
+				t.Errorf("usage error did not print help: stdout=%q", stdout.String())
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("usage error printed to stderr: %q", stderr.String())
 			}
 		})
+	}
+}
+
+func TestNoArgumentsShowHelp(t *testing.T) {
+	logger := zerolog.Nop()
+	command := newRootCommand(&logger)
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetArgs(nil)
+
+	if err := command.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v, want help without an error", err)
+	}
+	if !strings.Contains(output.String(), "Usage:") || !strings.Contains(output.String(), "--url") {
+		t.Errorf("Execute() output = %q, want command help", output.String())
 	}
 }
 
@@ -103,7 +124,7 @@ func TestHelpShowsFlagDefaultsOnce(t *testing.T) {
 	for _, expected := range []string{
 		"(env: CONF2MD_OUTPUT) (default \"output\")",
 		"(env: CONF2MD_API) (default \"/rest/api\")",
-		"(env: CONF2MD_CHILDREN) (default true)",
+		"(env: CONF2MD_RECURSIVE) (default true)",
 		"(env: CONF2MD_CONCURRENCY) (default 4)",
 		"(env: CONF2MD_MARKDOWN) (default \"pymdownx\")",
 		"(env: CONF2MD_TIMEOUT) (default " + confluence.DefaultTimeout.String() + ")",
@@ -147,6 +168,26 @@ func TestURLFlagExportsPageByID(t *testing.T) {
 	}
 }
 
+func TestLocalFileURLDoesNotRequireFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	input := filepath.Join(t.TempDir(), "page.html")
+	if err := os.WriteFile(input, []byte("<p>Local page</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output := t.TempDir()
+	logger := zerolog.Nop()
+	command := newRootCommand(&logger)
+	command.SetArgs([]string{"--url", input, "--output", output})
+
+	if err := command.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(output, "docs", "index.md"))
+	if err != nil || string(data) != "Local page" {
+		t.Errorf("exported Markdown = %q, %v", data, err)
+	}
+}
+
 func TestCloudEndpointUsesSpaceAndPageFromURL(t *testing.T) {
 	t.Chdir(t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +204,7 @@ func TestCloudEndpointUsesSpaceAndPageFromURL(t *testing.T) {
 	command := newRootCommand(&logger)
 	output := t.TempDir()
 	command.SetArgs([]string{
-		"--cloud", server.URL + "/ex/confluence/tenant-id",
+		"-c", server.URL + "/ex/confluence/tenant-id",
 		"--url", "https://example.atlassian.net/wiki/spaces/DOCS/pages/12345/Getting+Started",
 		"--output", output,
 	})
@@ -238,18 +279,26 @@ func TestUnknownMarkdownFlavorFromEnvironmentIsUsageError(t *testing.T) {
 	t.Setenv("CONF2MD_MARKDOWN", " HTML ")
 	logger := zerolog.Nop()
 	command := newRootCommand(&logger)
-	command.SetArgs([]string{"--local", "--url", "page.html"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetArgs([]string{"--url", "page.html"})
 
 	err := command.Execute()
 	if got := exitCode(err); got != exitUsage || err == nil || !strings.Contains(err.Error(), `got "html"`) {
 		t.Errorf("Execute() = %v (exit %d), want a usage error for the normalized flavor", err, got)
 	}
+	if !strings.Contains(output.String(), "Usage:") {
+		t.Errorf("Execute() output = %q, want command help", output.String())
+	}
 }
 
 func TestInvalidLogLevelIsUsageError(t *testing.T) {
+	t.Chdir(t.TempDir())
 	logger := zerolog.Nop()
 	command := newRootCommand(&logger)
-	command.SetArgs([]string{"--local", "--url", "page.html", "--log-level", "verbose"})
+	var output bytes.Buffer
+	command.SetOut(&output)
+	command.SetArgs([]string{"--url", "page.html", "--log-level", "verbose"})
 
 	err := command.Execute()
 	if err == nil {
@@ -260,5 +309,8 @@ func TestInvalidLogLevelIsUsageError(t *testing.T) {
 	}
 	if got := exitCode(err); got != exitUsage {
 		t.Errorf("exitCode(Execute()) = %d, want %d", got, exitUsage)
+	}
+	if !strings.Contains(output.String(), "Usage:") {
+		t.Errorf("Execute() output = %q, want command help", output.String())
 	}
 }

@@ -17,13 +17,13 @@ import (
 
 // ExportOptions contains the choices that affect a Markdown export.
 type ExportOptions struct {
-	Page           string
-	Space          string
-	OutputDir      string
-	Markdown       string
-	DumpJSON       bool
-	ExportChildren bool
-	Local          bool
+	Page      string
+	Space     string
+	OutputDir string
+	Markdown  string
+	DumpJSON  bool
+	Recursive bool
+	Local     bool
 	// Concurrency bounds parallel page crawls and attachment downloads per page; values below 1 mean one at a time.
 	Concurrency int
 	Logger      zerolog.Logger

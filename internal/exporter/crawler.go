@@ -144,7 +144,7 @@ func (c *crawler) crawlConfluence(ctx context.Context, request pageRequest) erro
 		return err
 	}
 
-	if c.options.ExportChildren {
+	if c.options.Recursive {
 		err := failures.tolerate(ctx, c.downloadChildren(ctx, request.level, page.outputDir, page.mkDoc, page.content))
 		if err != nil {
 			return fmt.Errorf("download child pages for page %q: %w", page.content.Title, err)
@@ -156,7 +156,7 @@ func (c *crawler) crawlConfluence(ctx context.Context, request pageRequest) erro
 // exportPage fetches, converts and writes one page and downloads its attachments. The returned
 // page lists the referenced pages even when an error occurs.
 func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures *failureCollector) (exportedPage, error) {
-	content, err := c.source.GetPage(ctx, request.pageID, c.options.ExportChildren)
+	content, err := c.source.GetPage(ctx, request.pageID, c.options.Recursive)
 	if err != nil {
 		return exportedPage{}, err
 	}

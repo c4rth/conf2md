@@ -14,18 +14,17 @@ import (
 // Settings holds the resolved options after layering flags, environment variables,
 // the config file, and defaults.
 type Settings struct {
-	URL            string
-	Cloud          string
-	Token          string
-	OutputDir      string
-	ConfluenceAPI  string
-	ExportChildren bool
-	Local          bool
-	Markdown       string
-	LogLevel       string
-	DumpJSON       bool
-	Timeout        time.Duration
-	Concurrency    int
+	URL           string
+	Cloud         string
+	Token         string
+	OutputDir     string
+	ConfluenceAPI string
+	Recursive     bool
+	Markdown      string
+	LogLevel      string
+	DumpJSON      bool
+	Timeout       time.Duration
+	Concurrency   int
 }
 
 // ExportTarget identifies the remote page, or the input file in local mode.
@@ -33,6 +32,7 @@ type ExportTarget struct {
 	BaseURL string
 	Space   string
 	Page    string
+	Local   bool
 }
 
 var pageURLPath = regexp.MustCompile(`^((?:/[^/]+)*?)/spaces/([^/]+)/pages/([0-9]+)(?:/|$)`)
@@ -42,7 +42,8 @@ func (s *Settings) ResolveTarget() (ExportTarget, error) {
 	if _, err := flavor.Parse(s.Markdown); err != nil {
 		return ExportTarget{}, err
 	}
-	if strings.TrimSpace(s.URL) == "" {
+	input := strings.TrimSpace(s.URL)
+	if input == "" {
 		return ExportTarget{}, errors.New("url is required")
 	}
 	if s.Timeout < 0 {
@@ -51,11 +52,11 @@ func (s *Settings) ResolveTarget() (ExportTarget, error) {
 	if s.Concurrency < 1 {
 		return ExportTarget{}, fmt.Errorf("concurrency must be at least 1, got %d", s.Concurrency)
 	}
-	if s.Local {
-		return ExportTarget{Page: s.URL}, nil
+	if !strings.HasPrefix(strings.ToLower(input), "http") {
+		return ExportTarget{Page: s.URL, Local: true}, nil
 	}
 
-	u, err := url.Parse(strings.TrimSpace(s.URL))
+	u, err := url.Parse(input)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
 		return ExportTarget{}, errors.New("url must be an absolute HTTP(S) Confluence page URL without credentials")
 	}
