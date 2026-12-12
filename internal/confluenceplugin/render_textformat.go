@@ -6,15 +6,18 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"golang.org/x/net/html"
+
+	"github.com/c4rth/conf2md/internal/flavor"
 )
 
-// TextFormatTag maps inline formatting tags to the Markdown delimiter wrapped around their content.
-var TextFormatTag = map[string]string{
-	"pre":  "`",
-	"span": "==",
-	"u":    "ins",
-	"sub":    "~",
-	"sup":    "^",
+// textFormatTag maps inline formatting tags to the Markdown delimiter wrapped around their content.
+// Flavor-specific tags (span highlight, sub, sup) are resolved through the flavor instead.
+var textFormatTag = map[string]string{
+	"pre":    "`",
+	"span":   "",
+	"u":      "ins",
+	"sub":    "",
+	"sup":    "",
 	"strong": "**",
 	"b":      "**",
 	"em":     "_",
@@ -23,39 +26,50 @@ var TextFormatTag = map[string]string{
 	"del":    "~~",
 }
 
-func (cp *confluencePlugin) isTextFormatTag(name string) bool {
-	_, ok := TextFormatTag[name]
+func (cp *Plugin) isTextFormatTag(name string) bool {
+	_, ok := textFormatTag[name]
 	return ok
 }
 
-func (cp *confluencePlugin) renderTextFormatting(ctx converter.Context, w converter.Writer, node *html.Node, name string) converter.RenderStatus {
+func (cp *Plugin) renderTextFormatting(ctx converter.Context, w converter.Writer, node *html.Node, name string) converter.RenderStatus {
 	switch name {
 	case "pre":
 		return cp.renderPreCode(ctx, w, node)
 	case "span":
 		return cp.renderSpan(ctx, w, node)
+	case "sub":
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Subscript())
+	case "sup":
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Superscript())
 	case "u":
-		return cp.renderTextWithTag(ctx, w, node, TextFormatTag[name])
+		return cp.renderTextWithTag(ctx, w, node, textFormatTag[name])
 	default:
-		return cp.renderTextWithDelimiter(ctx, w, node, TextFormatTag[name])
+		return cp.renderTextWithDelimiter(ctx, w, node, textFormatTag[name])
 	}
 }
 
-func (cp *confluencePlugin) renderTextWithTag(ctx converter.Context, w converter.Writer, node *html.Node, tag string) converter.RenderStatus {
-	WriteString(w, "<"+tag+">")
+func (cp *Plugin) renderWrapped(ctx converter.Context, w converter.Writer, node *html.Node, d flavor.Delimiters) converter.RenderStatus {
+	writeString(w, d.Open)
 	ctx.RenderChildNodes(ctx, w, node)
-	WriteString(w, "</"+tag+">")
+	writeString(w, d.Close)
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderTextWithDelimiter(ctx converter.Context, w converter.Writer, node *html.Node, delimiter string) converter.RenderStatus {
-	WriteString(w, delimiter)
+func (cp *Plugin) renderTextWithTag(ctx converter.Context, w converter.Writer, node *html.Node, tag string) converter.RenderStatus {
+	writeString(w, "<"+tag+">")
 	ctx.RenderChildNodes(ctx, w, node)
-	WriteString(w, delimiter)
+	writeString(w, "</"+tag+">")
 	return converter.RenderSuccess
 }
 
-func (cp *confluencePlugin) renderPreCode(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderTextWithDelimiter(ctx converter.Context, w converter.Writer, node *html.Node, delimiter string) converter.RenderStatus {
+	writeString(w, delimiter)
+	ctx.RenderChildNodes(ctx, w, node)
+	writeString(w, delimiter)
+	return converter.RenderSuccess
+}
+
+func (cp *Plugin) renderPreCode(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	if node.FirstChild != nil {
 		format := dom.NodeName(node.FirstChild)
 		if format == "code" {
@@ -66,15 +80,11 @@ func (cp *confluencePlugin) renderPreCode(ctx converter.Context, w converter.Wri
 	return cp.renderTextWithDelimiter(ctx, w, node, "`")
 }
 
-func (cp *confluencePlugin) renderSpan(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderSpan(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	style := dom.GetAttributeOr(node, "style", "")
 	if strings.Contains(style, "background-color:") {
-		return cp.renderTextWithDelimiter(ctx, w, node, "==")
+		return cp.renderWrapped(ctx, w, node, cp.flavor.Highlight())
 	}
-	if strings.Contains(style, "color:") {
-		return cp.renderTextWithDelimiter(ctx, w, node, "==")
-	}
-
 	ctx.RenderChildNodes(ctx, w, node)
 	return converter.RenderSuccess
 }

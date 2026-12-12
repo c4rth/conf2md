@@ -1,15 +1,22 @@
-package table
+package tableplugin
 
 import (
 	"bytes"
+	"regexp"
 
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/marker"
-	"github.com/rs/zerolog/log"
+	"github.com/c4rth/conf2md/internal/bufpool"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
+
+var consecutiveNewlines = regexp.MustCompile(`\n+`)
+
+func replaceNewlinesWithBreaks(cell []byte) []byte {
+	return consecutiveNewlines.ReplaceAll(cell, []byte("<br />"))
+}
 
 type tableContent struct {
 	Alignments []string
@@ -21,19 +28,19 @@ func containsNewline(b []byte) bool {
 	return bytes.Contains(b, []byte("\n"))
 }
 
-func hasProblematicChildNode(node *html.Node) bool {
+func (t *tablePlugin) hasProblematicChildNode(node *html.Node) bool {
 	problematicNode := dom.FindFirstNode(node, func(n *html.Node) bool {
 		name := dom.NodeName(n)
 
 		if dom.NameIsHeading(name) {
-			log.Warn().Msg("found heading node in table")
+			t.logger.Warn().Msg("found heading node in table")
 			return true
 		}
 		switch name {
 		case "table":
 			// This will be caught with the newline check anyway.
 			// But we can safe some effort by aborting early...
-			log.Warn().Msg("found nested table in table")
+			t.logger.Warn().Msg("found nested table in table")
 			return true
 			/*
 				case "hr", "ul", "ol", "blockquote":
@@ -81,7 +88,7 @@ func (t *tablePlugin) collectTableContent(ctx converter.Context, node *html.Node
 			return nil
 		}
 	}
-	if hasProblematicChildNode(node) {
+	if t.hasProblematicChildNode(node) {
 		// There are certain nodes (e.g. <hr />) that cannot be in a table.
 		// If we found one, we unfortunately cannot convert the table.
 		//
@@ -110,7 +117,7 @@ func (t *tablePlugin) collectTableContent(ctx converter.Context, node *html.Node
 			if containsNewline(cell) {
 				if t.newlineBehavior == NewlineBehaviorPreserve {
 					// Replace newlines with <br /> tags
-					rows[i][j] = bytes.ReplaceAll(cell, []byte("\n"), []byte("<br />"))
+					rows[i][j] = replaceNewlinesWithBreaks(cell)
 					continue
 				}
 				// We're configured to skip tables with newlines, return nil
@@ -177,14 +184,15 @@ func (t *tablePlugin) collectCellsInRow(ctx converter.Context, rowIndex int, row
 	modifications := make([]modification, 0)
 
 	for index, cellNode := range cellNodes {
-		var buf bytes.Buffer
-		ctx.RenderNodes(ctx, &buf, cellNode)
+		buf := bufpool.Get()
+		ctx.RenderNodes(ctx, buf, cellNode)
 
-		content := buf.Bytes()
-		content = bytes.TrimSpace(content)
+		content := bytes.TrimSpace(buf.Bytes())
 
 		// The character "|" inside the content would mistakenly be recognized as part of the table. So we have to escape it.
+		// Replace returns a copy, so the buffer can be released right away.
 		content = bytes.Replace(content, []byte{byte(marker.MarkerEscaping), '|'}, []byte(`\|`), -1)
+		bufpool.Put(buf)
 		content = ctx.UnEscapeContent(content)
 
 		cellContents = append(cellContents, content)
@@ -247,11 +255,9 @@ func collectCaption(ctx converter.Context, node *html.Node) []byte {
 		return nil
 	}
 
-	var buf bytes.Buffer
-	ctx.RenderNodes(ctx, &buf, captionNode)
+	buf := bufpool.Get()
+	defer bufpool.Put(buf)
+	ctx.RenderNodes(ctx, buf, captionNode)
 
-	content := buf.Bytes()
-	content = bytes.TrimSpace(content)
-
-	return content
+	return bytes.Clone(bytes.TrimSpace(buf.Bytes()))
 }

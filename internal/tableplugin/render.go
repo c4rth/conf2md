@@ -1,4 +1,4 @@
-package table
+package tableplugin
 
 import (
 	"strings"
@@ -14,7 +14,7 @@ func (t *tablePlugin) renderTable(ctx converter.Context, w converter.Writer, n *
 		// Sometimes we just cannot render the table.
 		// Either because it is an empty table OR
 		// because there are newlines inside the content (which would break the table).
-		WriteString(w, "\n**************************\n* Unable to render table *\n**************************\n")
+		writeString(w, "\n**************************\n* Unable to render table *\n**************************\n")
 		return converter.RenderTryNext
 	}
 
@@ -28,27 +28,27 @@ func (t *tablePlugin) renderTable(ctx converter.Context, w converter.Writer, n *
 
 	// - - - - - - - - - - - - - - - - - - - - - - - - - - //
 
-	WriteString(w, "\n\n")
+	writeString(w, "\n\n")
 	// - - - Header - - - //
 	t.writeRow(w, counts, table.Rows[0])
-	WriteString(w, "\n")
+	writeString(w, "\n")
 	t.writeHeaderUnderline(w, table.Alignments, counts)
-	WriteString(w, "\n")
+	writeString(w, "\n")
 
 	// - - - Body - - - //
 	for _, cells := range table.Rows[1:] {
 		t.writeRow(w, counts, cells)
-		WriteString(w, "\n")
+		writeString(w, "\n")
 	}
 
 	// - - - Caption - - - //
 	if table.Caption != nil {
-		WriteString(w, "\n\n")
-		Write(w, table.Caption)
+		writeString(w, "\n\n")
+		write(w, table.Caption)
 
 	}
 	// - - - - - - //
-	WriteString(w, "\n\n")
+	writeString(w, "\n\n")
 
 	return converter.RenderSuccess
 }
@@ -66,26 +66,26 @@ func (t *tablePlugin) writeHeaderUnderline(w converter.Writer, alignments []stri
 
 		isFirstCell := i == 0
 		if isFirstCell {
-			WriteString(w, "|")
+			writeString(w, "|")
 		}
 		if align == "left" || align == "center" {
-			WriteString(w, ":")
+			writeString(w, ":")
 		} else {
-			WriteString(w, "-")
+			writeString(w, "-")
 		}
 
 		if t.cellPaddingBehavior == CellPaddingBehaviorAligned {
-			WriteString(w, strings.Repeat("-", maxLength))
+			writeString(w, strings.Repeat("-", maxLength))
 		} else {
-			WriteString(w, "-")
+			writeString(w, "-")
 		}
 
 		if align == "right" || align == "center" {
-			WriteString(w, ":")
+			writeString(w, ":")
 		} else {
-			WriteString(w, "-")
+			writeString(w, "-")
 		}
-		WriteString(w, "|")
+		writeString(w, "|")
 	}
 }
 
@@ -93,26 +93,26 @@ func (t *tablePlugin) writeRow(w converter.Writer, counts []int, cells [][]byte)
 	for i, cell := range cells {
 		isFirstCell := i == 0
 		if isFirstCell {
-			WriteString(w, "|")
+			writeString(w, "|")
 		}
 
 		currentCount := utf8.RuneCount(cell)
 		filler := counts[i] - currentCount
 
 		if t.cellPaddingBehavior == CellPaddingBehaviorAligned || t.cellPaddingBehavior == CellPaddingBehaviorMinimal {
-			WriteString(w, " ")
+			writeString(w, " ")
 		}
 
-		Write(w, cell)
+		write(w, cell)
 
 		if t.cellPaddingBehavior == CellPaddingBehaviorAligned && filler > 0 {
-			WriteString(w, strings.Repeat(" ", filler))
+			writeString(w, strings.Repeat(" ", filler))
 		}
 
 		if t.cellPaddingBehavior == CellPaddingBehaviorAligned || t.cellPaddingBehavior == CellPaddingBehaviorMinimal {
-			WriteString(w, " ")
+			writeString(w, " ")
 		}
 
-		WriteString(w, "|")
+		writeString(w, "|")
 	}
 }

@@ -2,82 +2,52 @@ package goconfluence
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
-	"time"
 )
 
-type Attachment struct {
-	MediaTypeDescription string `json:"mediaTypeDescription"`
-	WebuiLink            string `json:"webuiLink"`
-	DownloadLink         string `json:"downloadLink"`
-	CreatedAt            any    `json:"createdAt"`
-	ID                   string `json:"id"`
-	Comment              string `json:"comment"`
-	Version              struct {
-		Number    int       `json:"number"`
-		Message   string    `json:"message"`
-		MinorEdit bool      `json:"minorEdit"`
-		AuthorID  string    `json:"authorId"`
-		CreatedAt time.Time `json:"createdAt"`
-	} `json:"version"`
-	Title     string `json:"title"`
-	FileSize  int    `json:"fileSize"`
-	Status    string `json:"status"`
-	PageID    string `json:"pageId"`
-	FileID    string `json:"fileId"`
-	MediaType string `json:"mediaType"`
-	Links     struct {
-		Download string `json:"download"`
-		Webui    string `json:"webui"`
-	} `json:"_links"`
-}
-
-// getAttachmentEndpoint creates the correct api endpoint by given id
-func (a *API) getAttachmentEndpoint(id string) (*url.URL, error) {
-	return a.getEndpoint("/attachments/" + id)
-}
-
-// GetAttachmentById Get info on specific attachment by id
-func (a *API) GetAttachmentById(ctx context.Context, id string) (*Attachment, error) {
-	ep, err := a.getAttachmentEndpoint(id)
+func (a *API) attachmentRequest(ctx context.Context, downloadURL string) (*http.Request, error) {
+	ep, err := url.ParseRequestURI(a.BaseURL.String() + downloadURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse attachment download URL: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create download request for attachment %q: %w", ep.EscapedPath(), err)
+	}
+	return req, nil
+}
+
+// GetAttachmentByURL returns the attachment body from its download URL.
+func (a *API) GetAttachmentByURL(ctx context.Context, downloadURL string) ([]byte, error) {
+	req, err := a.attachmentRequest(ctx, downloadURL)
 	if err != nil {
 		return nil, err
 	}
 
 	res, err := a.Request(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("download attachment %q: %w", req.URL.EscapedPath(), err)
 	}
-
-	var attachment Attachment
-
-	err = json.Unmarshal(res, &attachment)
-	if err != nil {
-		return nil, err
-	}
-	return &attachment, nil
+	return res, nil
 }
 
-// GetAttachmentByUrl Get attachment by download URL
-func (a *API) GetAttachmentByUrl(ctx context.Context, downloadUrl string) (*[]byte, error) {
-	ep, err := url.ParseRequestURI(a.BaseURL.String() + downloadUrl)
+// GetAttachmentTo streams an attachment to w without holding it in memory and returns the number of bytes copied.
+func (a *API) GetAttachmentTo(ctx context.Context, downloadURL string, w io.Writer) (int64, error) {
+	req, err := a.attachmentRequest(ctx, downloadURL)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
+	resp, err := a.send(req, a.traceEnabled())
 	if err != nil {
-		return nil, err
+		return 0, fmt.Errorf("download attachment %q: %w", req.URL.EscapedPath(), err)
 	}
-
-	res, err := a.Request(req)
+	defer resp.Body.Close()
+	written, err := io.Copy(w, resp.Body)
 	if err != nil {
-		return nil, err
+		return written, fmt.Errorf("copy attachment body for %q: %w", req.URL.EscapedPath(), err)
 	}
-	return &res, nil
+	return written, nil
 }

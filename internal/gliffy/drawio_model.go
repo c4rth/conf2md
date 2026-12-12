@@ -2,6 +2,7 @@ package gliffy
 
 import "encoding/xml"
 
+// MxGraphModel is the root of a draw.io diagram.
 type MxGraphModel struct {
 	XMLName    xml.Name `xml:"mxGraphModel"`
 	Background string   `xml:"background,attr"`
@@ -11,10 +12,12 @@ type MxGraphModel struct {
 	Root       MxRoot   `xml:"root"`
 }
 
+// MxRoot holds the cells of a draw.io diagram.
 type MxRoot struct {
 	Cells []MxCell `xml:"mxCell"`
 }
 
+// MxCell is a vertex or edge of a draw.io diagram.
 type MxCell struct {
 	ID         string        `xml:"id,attr"`
 	Parent     string        `xml:"parent,attr,omitempty"`
@@ -32,12 +35,14 @@ type MxCell struct {
 	UserObject *MxUserObject `xml:"-"`
 }
 
+// MxUserObject wraps a cell with a label and metadata.
 type MxUserObject struct {
 	Link    string `xml:"link,attr,omitempty"`
 	Label   string `xml:"label,attr,omitempty"`
 	Tooltip string `xml:"tooltip,attr,omitempty"`
 }
 
+// MxGeometry is the position, size and route of a cell.
 type MxGeometry struct {
 	XMLName     xml.Name      `xml:"mxGeometry"`
 	As          string        `xml:"as,attr"`
@@ -52,12 +57,14 @@ type MxGeometry struct {
 	Offset      *MxPoint      `xml:"-"`
 }
 
+// MxPoint is a point of a cell geometry.
 type MxPoint struct {
 	X  string `xml:"x,attr"`
 	Y  string `xml:"y,attr"`
 	As string `xml:"as,attr,omitempty"`
 }
 
+// MxPointArray is a list of route points.
 type MxPointArray struct {
 	As     string    `xml:"as,attr"`
 	Points []MxPoint `xml:"mxPoint"`

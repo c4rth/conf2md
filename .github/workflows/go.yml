@@ -22,7 +22,7 @@ jobs:
         go-version: '1.27'
 
     - name: Build
-      run: go build -trimpath -ldflags='-s -w' -o bin/conf2md ./cmd/conf2md
+      run: make build
 
     - name: Test
-      run: go test -v ./...
+      run: make test TESTFLAGS=-v

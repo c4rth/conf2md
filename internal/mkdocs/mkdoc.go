@@ -3,70 +3,126 @@ package mkdocs
 import (
 	"strings"
 
-	"github.com/rs/zerolog/log"
 	"go.yaml.in/yaml/v3"
 )
 
 type mkDocsConfig struct {
-	SiteName string `yaml:"site_name"`
-	RepoURL  string `yaml:"repo_url"`
-	EditURI  string `yaml:"edit_uri"`
+	SiteName quotedString `yaml:"site_name"`
+	RepoURL  string       `yaml:"repo_url"`
+	EditURI  string       `yaml:"edit_uri"`
 	Theme    struct {
 		Name     string   `yaml:"name"`
 		Features []string `yaml:"features"`
 	} `yaml:"theme"`
-	Nav     []any `yaml:"nav"`
-	Plugins []any `yaml:"plugins"`
+	Nav     []navigationEntry `yaml:"nav"`
+	Plugins []any             `yaml:"plugins"`
 }
 
-type MkDoc struct {
-	Path     string
-	Title    string
-	Children []*MkDoc
+type quotedString string
+
+type navigationEntry struct {
+	title    string
+	path     string
+	children []navigationEntry
 }
 
-func NewMkDocs(title, path string) *MkDoc {
-	return &MkDoc{
-		Title:    title,
-		Path:     strings.TrimPrefix(path, "docs/"),
-		Children: []*MkDoc{},
+// MarshalYAML forces the string to be single-quoted.
+func (s quotedString) MarshalYAML() (any, error) {
+	return &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!str",
+		Value: string(s),
+		Style: yaml.SingleQuotedStyle,
+	}, nil
+}
+
+func (entry navigationEntry) MarshalYAML() (any, error) {
+	return entry.yamlNode(), nil
+}
+
+func (entry navigationEntry) yamlNode() *yaml.Node {
+	value := &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!str",
+		Value: entry.path,
+	}
+	if len(entry.children) > 0 {
+		value = &yaml.Node{Kind: yaml.SequenceNode}
+		value.Content = append(value.Content, &yaml.Node{
+			Kind:  yaml.ScalarNode,
+			Tag:   "!!str",
+			Value: entry.path,
+		})
+		for _, child := range entry.children {
+			value.Content = append(value.Content, child.yamlNode())
+		}
+	}
+
+	return &yaml.Node{
+		Kind: yaml.MappingNode,
+		Content: []*yaml.Node{
+			{
+				Kind:  yaml.ScalarNode,
+				Tag:   "!!str",
+				Value: entry.title,
+				Style: yaml.SingleQuotedStyle,
+			},
+			value,
+		},
 	}
 }
 
-func (m *MkDoc) AddChild(child *MkDoc) {
+// Node is a node of the mkdocs navigation tree.
+type Node struct {
+	Path     string
+	Title    string
+	Children []*Node
+}
+
+// New returns a navigation node for the given title and path.
+func New(title, path string) *Node {
+	return &Node{
+		Title:    title,
+		Path:     strings.TrimPrefix(path, "docs/"),
+		Children: []*Node{},
+	}
+}
+
+// AddChild appends child to the node.
+func (m *Node) AddChild(child *Node) {
 	m.Children = append(m.Children, child)
 }
 
-func navigationEntry(node *MkDoc) map[string]any {
-	var value any = node.Path
-	if len(node.Children) > 0 {
-		children := make([]any, 1, len(node.Children)+1)
-		children[0] = node.Path
-		for _, child := range node.Children {
-			children = append(children, navigationEntry(child))
-		}
-		value = children
+func navigationFor(node *Node) navigationEntry {
+	entry := navigationEntry{
+		title: node.Title,
+		path:  node.Path,
 	}
-	return map[string]any{node.Title: value}
+	if len(node.Children) > 0 {
+		entry.children = make([]navigationEntry, len(node.Children))
+		for i, child := range node.Children {
+			entry.children[i] = navigationFor(child)
+		}
+	}
+	return entry
 }
 
-func (m *MkDoc) GenerateMkDocs() (string, error) {
+// Generate renders the tree as the content of mkdocs.yml.
+func (m *Node) Generate() (string, error) {
 	if len(m.Children) == 0 {
 		return "", nil
 	}
 
-	log.Debug().Interface("root", m).Msgf("generating MkDocs navigation for root page: %s", m.Children[0].Title)
-
 	root := m.Children[0]
-	navigation := []any{map[string]any{root.Title: root.Path}}
+	navigation := []navigationEntry{{title: root.Title, path: root.Path}}
 	for _, child := range root.Children {
-		navigation = append(navigation, navigationEntry(child))
+		navigation = append(navigation, navigationFor(child))
 	}
 
 	config := mkDocsConfig{
-		SiteName: root.Title,
-		RepoURL:  "https://<REPO_URL>",
-		EditURI:  "?path=<PATH>",
+		SiteName: quotedString(root.Title),
+		RepoURL:  "https://dev.azure.com/_organization_/_project_",
+		EditURI:  "?path=/_docs_",
 		Nav:      navigation,
 		Plugins: []any{
 			"techdocs-core",

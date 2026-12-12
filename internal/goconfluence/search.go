@@ -14,7 +14,7 @@ type Search struct {
 	Limit     int         `json:"limit,omitempty"`
 	Size      int         `json:"size,omitempty"`
 	TotalSize int         `json:"totalSize,omitempty"`
-	Links     SearchLinks `json:"_links,omitempty"`
+	Links     SearchLinks `json:"_links"`
 }
 
 // Parsing out the _links section to allow paging etc.
@@ -38,7 +38,7 @@ type SearchQuery struct {
 
 // getContentEndpoint creates the correct api endpoint by given id
 func (a *API) getSearchEndpoint() (*url.URL, error) {
-	return url.ParseRequestURI(a.BaseURL.String() + "/search")
+	return a.getEndpoint("/content/search")
 }
 
 // Search querys confluence using CQL
@@ -51,21 +51,8 @@ func (a *API) Search(ctx context.Context, query SearchQuery) (*Search, error) {
 	return a.SendSearchRequest(ctx, ep, "GET")
 }
 
-// Search querys confluence using CQL, with the ability to pass in the Next header
-// Empty Next header will run search like normal
-func (a *API) SearchWithNext(ctx context.Context, query SearchQuery, next string) (*Search, error) {
-	if next == "" {
-		return a.Search(ctx, query)
-	}
-	ep, err := url.ParseRequestURI(a.BaseURL.String() + strings.TrimPrefix(next, "/rest/api"))
-	if err != nil {
-		return nil, err
-	}
-	return a.SendSearchRequest(ctx, ep, "GET")
-}
-
 // addSearchQueryParams adds the defined query parameters
-func addSearchQueryParams(query SearchQuery) *url.Values {
+func addSearchQueryParams(query SearchQuery) url.Values {
 
 	data := url.Values{}
 	if query.CQL != "" {
@@ -86,5 +73,5 @@ func addSearchQueryParams(query SearchQuery) *url.Values {
 	if len(query.Expand) != 0 {
 		data.Set("expand", strings.Join(query.Expand, ","))
 	}
-	return &data
+	return data
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,12 +15,10 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
 func TestJSONRequestBodies(t *testing.T) {
 	content := &Content{Title: "Example"}
-	labels := &[]Label{{Name: "example"}}
 	tests := []struct {
 		name string
 		body any
@@ -27,10 +26,6 @@ func TestJSONRequestBodies(t *testing.T) {
 	}{
 		{"content", content, func(api *API, endpoint *url.URL) error {
 			_, err := api.SendContentRequest(context.Background(), endpoint, http.MethodPost, content)
-			return err
-		}},
-		{"labels", labels, func(api *API, endpoint *url.URL) error {
-			_, err := api.SendLabelRequest(context.Background(), endpoint, http.MethodPost, labels)
 			return err
 		}},
 	}
@@ -64,7 +59,126 @@ func TestJSONRequestBodies(t *testing.T) {
 	}
 }
 
-func TestRequestDebugLogging(t *testing.T) {
+func TestEmptyResponseIsNotBareEOF(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+
+	for _, level := range []zerolog.Level{zerolog.InfoLevel, zerolog.TraceLevel} {
+		t.Run(level.String(), func(t *testing.T) {
+			api, err := newTestAPIWithClient(server.URL, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.SetLogger(zerolog.New(io.Discard).Level(level))
+			endpoint, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = api.GetContent(t.Context(), ContentQuery{Title: "x"})
+			if !errors.Is(err, errEmptyResponse) || errors.Is(err, io.EOF) {
+				t.Errorf("GetContent() error = %v, want errEmptyResponse and not io.EOF", err)
+			}
+			_, err = api.SendSearchRequest(t.Context(), endpoint, http.MethodGet)
+			if !errors.Is(err, errEmptyResponse) || errors.Is(err, io.EOF) {
+				t.Errorf("SendSearchRequest() error = %v, want errEmptyResponse and not io.EOF", err)
+			}
+			if _, err := api.SendContentRequest(t.Context(), endpoint, http.MethodDelete, nil); err != nil {
+				t.Errorf("SendContentRequest() error = %v, want an empty response to be accepted", err)
+			}
+		})
+	}
+}
+
+func TestGetContentEscapesQueryParameters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, want := r.URL.Query().Get("title"), "Traffic routing"; got != want {
+			t.Errorf("title query parameter = %q, want %q", got, want)
+		}
+		if got, want := r.URL.Query().Get("spaceKey"), "00010830B"; got != want {
+			t.Errorf("spaceKey query parameter = %q, want %q", got, want)
+		}
+		if strings.Contains(r.RequestURI, "Traffic routing") {
+			t.Errorf("request URI contains an unescaped space: %q", r.RequestURI)
+		}
+		_, _ = io.WriteString(w, `{"results":[]}`)
+	}))
+	defer server.Close()
+
+	api, err := newTestAPIWithClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.GetContent(context.Background(), ContentQuery{
+		SpaceKey: "00010830B",
+		Title:    "Traffic routing",
+	}); err != nil {
+		t.Fatalf("GetContent() error = %v", err)
+	}
+}
+
+func TestSearchUsesConfiguredContentSearchEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got, want := r.URL.Path, "/custom/rest/api/content/search"; got != want {
+			t.Errorf("search path = %q, want %q", got, want)
+		}
+		query := r.URL.Query()
+		if got, want := query.Get("cql"), `label = "report"`; got != want {
+			t.Errorf("CQL query = %q, want %q", got, want)
+		}
+		if got, want := query.Get("cqlcontext"), `{"spaceKey":"TEST"}`; got != want {
+			t.Errorf("CQL context = %q, want %q", got, want)
+		}
+		if got, want := query.Get("limit"), "100"; got != want {
+			t.Errorf("limit = %q, want %q", got, want)
+		}
+		if got, want := query.Get("start"), "100"; got != want {
+			t.Errorf("start = %q, want %q", got, want)
+		}
+		_, _ = io.WriteString(w, `{"results":[]}`)
+	}))
+	defer server.Close()
+
+	api, err := NewAPI(server.URL, "/custom/rest/api", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.Client = server.Client()
+	if _, err := api.Search(context.Background(), SearchQuery{
+		CQL:        `label = "report"`,
+		CQLContext: `{"spaceKey":"TEST"}`,
+		Limit:      100,
+		Start:      100,
+	}); err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+}
+
+func TestGetContentByIDIdentifiesInvalidJSONResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `not JSON`)
+	}))
+	defer server.Close()
+	for _, level := range []zerolog.Level{zerolog.InfoLevel, zerolog.TraceLevel} {
+		t.Run(level.String(), func(t *testing.T) {
+			api, err := newTestAPIWithClient(server.URL, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			api.SetLogger(zerolog.New(io.Discard).Level(level))
+			_, err = api.GetContentByID(t.Context(), "42", ContentQuery{Title: "private-title"})
+			if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+				t.Fatalf("GetContentByID() error = %v, want a wrapped JSON syntax error", err)
+			}
+			if !strings.Contains(err.Error(), "/content/42") || !strings.Contains(err.Error(), "decode JSON response") ||
+				strings.Contains(err.Error(), "private-title") {
+				t.Errorf("error = %v, want endpoint and decode operation without the query", err)
+			}
+		})
+	}
+}
+
+func TestRequestTraceLogging(t *testing.T) {
 	tests := []struct {
 		name        string
 		level       zerolog.Level
@@ -73,17 +187,15 @@ func TestRequestDebugLogging(t *testing.T) {
 		wantDump    bool
 	}{
 		{"disabled", zerolog.InfoLevel, "application/json", `{"payload":"value"}`, false},
-		{"text", zerolog.DebugLevel, "text/plain; charset=utf-8", "text payload", true},
-		{"json", zerolog.DebugLevel, "application/problem+json", `{"payload":"value"}`, true},
-		{"binary", zerolog.DebugLevel, "application/octet-stream", "binary payload", false},
-		{"detected binary", zerolog.DebugLevel, "", "\x00binary payload", false},
+		{"debug", zerolog.DebugLevel, "text/plain; charset=utf-8", "text payload", false},
+		{"trace text", zerolog.TraceLevel, "text/plain; charset=utf-8", "text payload", true},
+		{"trace json", zerolog.TraceLevel, "application/problem+json", `{"payload":"value"}`, true},
+		{"trace binary", zerolog.TraceLevel, "application/octet-stream", "binary payload", false},
+		{"trace detected binary", zerolog.TraceLevel, "", "\x00binary payload", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			previous := log.Logger
-			t.Cleanup(func() { log.Logger = previous })
 			var output bytes.Buffer
-			log.Logger = zerolog.New(&output).Level(tt.level)
 			body := &countingReader{Reader: strings.NewReader(tt.body)}
 			req, err := http.NewRequest(http.MethodPost, "http://example.test", body)
 			if err != nil {
@@ -91,26 +203,28 @@ func TestRequestDebugLogging(t *testing.T) {
 			}
 			req.Header.Set("Content-Type", tt.contentType)
 			req.Header.Set("Authorization", "Bearer secret-token")
-			api := &API{Client: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-				if !tt.wantDump && body.reads != 0 {
-					t.Error("logging read the request body before transport")
-				}
-				sent, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if string(sent) != tt.body {
-					t.Errorf("request body = %q, want %q", sent, tt.body)
-				}
-				if r.Header.Get("Authorization") != "Bearer secret-token" {
-					t.Error("logging changed authorization on the outgoing request")
-				}
-				return &http.Response{
-					StatusCode: http.StatusOK,
-					Header:     http.Header{"Content-Type": []string{tt.contentType}},
-					Body:       io.NopCloser(strings.NewReader(tt.body)),
-				}, nil
-			})}}
+			api := &API{
+				logger: zerolog.New(&output).Level(tt.level),
+				Client: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					if !tt.wantDump && body.reads != 0 {
+						t.Error("logging read the request body before transport")
+					}
+					sent, err := io.ReadAll(r.Body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if string(sent) != tt.body {
+						t.Errorf("request body = %q, want %q", sent, tt.body)
+					}
+					if r.Header.Get("Authorization") != "Bearer secret-token" {
+						t.Error("logging changed authorization on the outgoing request")
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{tt.contentType}},
+						Body:       io.NopCloser(strings.NewReader(tt.body)),
+					}, nil
+				})}}
 			got, err := api.Request(req)
 			if err != nil {
 				t.Fatal(err)
@@ -131,6 +245,25 @@ func TestRequestDebugLogging(t *testing.T) {
 				t.Errorf("payload unexpectedly logged: %s", output.String())
 			}
 		})
+	}
+}
+
+func TestTraceResponseKeepsTruncatedBodyOutOfMessage(t *testing.T) {
+	var logs bytes.Buffer
+	api := &API{logger: zerolog.New(&logs).Level(zerolog.TraceLevel)}
+	body := strings.Repeat("x", traceBodyLimit) + "tail"
+	api.traceResponse(&http.Response{Header: http.Header{"Content-Type": {"text/plain"}}}, []byte(body))
+
+	var event struct {
+		Message, Body string
+		Bytes         int
+		Truncated     bool
+	}
+	if err := json.Unmarshal(logs.Bytes(), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Message != "HTTP response body" || event.Body != body[:traceBodyLimit] || event.Bytes != len(body) || !event.Truncated {
+		t.Errorf("trace event: message=%q body length=%d bytes=%d truncated=%t", event.Message, len(event.Body), event.Bytes, event.Truncated)
 	}
 }
 
@@ -195,6 +328,23 @@ func TestRequestStatusHandling(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 					t.Fatalf("Request() error = %v, want it to contain %q", err, tt.wantError)
 				}
+				var apiErr *APIError
+				if !errors.As(err, &apiErr) {
+					t.Fatalf("Request() error type = %T, want *APIError", err)
+				}
+				if apiErr.StatusCode != tt.statusCode {
+					t.Errorf("APIError.StatusCode = %d, want %d", apiErr.StatusCode, tt.statusCode)
+				}
+				if apiErr.Status == "" {
+					t.Error("APIError.Status is empty")
+				}
+				wantBody := tt.body
+				if len(wantBody) > 1024 {
+					wantBody = wantBody[:1024]
+				}
+				if apiErr.Body != wantBody {
+					t.Errorf("APIError.Body = %q, want %q", apiErr.Body, wantBody)
+				}
 				return
 			}
 			if err != nil {
@@ -236,6 +386,15 @@ func TestRequestClosesBodyWhenReadingFails(t *testing.T) {
 			_, err = api.Request(req)
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
 				t.Fatalf("Request() error = %v, want it to contain %q", err, tt.wantError)
+			}
+			if tt.statusCode != http.StatusOK {
+				var apiErr *APIError
+				if !errors.As(err, &apiErr) {
+					t.Fatalf("Request() error type = %T, want *APIError", err)
+				}
+				if !errors.Is(err, body.err) {
+					t.Errorf("Request() error = %v, want it to wrap %v", err, body.err)
+				}
 			}
 			if !body.closed {
 				t.Fatal("response body was not closed after read failure")
@@ -282,7 +441,7 @@ func newStalledServer(t *testing.T) *httptest.Server {
 
 func TestRequestHonorsContextCancellation(t *testing.T) {
 	server := newStalledServer(t)
-	api, err := NewAPIWithClient(server.URL, server.Client())
+	api, err := newTestAPIWithClient(server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,8 +473,8 @@ func TestRequestHonorsClientTimeout(t *testing.T) {
 
 	start := time.Now()
 	_, err = api.GetContentByID(context.Background(), "1", ContentQuery{})
-	var netErr interface{ Timeout() bool }
-	if !errors.As(err, &netErr) || !netErr.Timeout() {
+	netErr, ok := errors.AsType[net.Error](err)
+	if !ok || !netErr.Timeout() {
 		t.Fatalf("GetContentByID() error = %v, want timeout", err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {

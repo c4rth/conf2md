@@ -152,33 +152,38 @@ func styleValue(style, key string) string {
 	return "east"
 }
 
-func (c *converter) setWaypoints(obj *Object) {
-	cell, geo := obj.cell, obj.cell.Geometry
+type point struct{ x, y float64 }
+
+// bindTerminals links the edge to the source and target vertices named by its constraints.
+func (c *converter) bindTerminals(obj *Object) [2]*Object {
 	var terminals [2]*Object
 	for i, start := range []bool{true, false} {
-		if data := constraintData(obj, start); data != nil {
-			terminal := c.vertices[data.NodeID]
-			if terminal != nil && terminal.cell != nil && terminal.cellID != "" {
-				terminals[i] = terminal
-				key := "target"
-				if start {
-					key = "source"
-				}
-				cell.Extra = append(cell.Extra, xml.Attr{Name: xml.Name{Local: key}, Value: terminal.cellID})
-			}
+		data := constraintData(obj, start)
+		if data == nil {
+			continue
 		}
+		terminal := c.vertices[data.NodeID]
+		if terminal == nil || terminal.cell == nil || terminal.cellID == "" {
+			continue
+		}
+		terminals[i] = terminal
+		key := "target"
+		if start {
+			key = "source"
+		}
+		obj.cell.Extra = append(obj.cell.Extra, xml.Attr{Name: xml.Name{Local: key}, Value: terminal.cellID})
 	}
-	geo.Relative = "1"
+	return terminals
+}
+
+// controlPoints returns the rotated, absolute control path of an edge, or false when it is malformed.
+func (c *converter) controlPoints(obj *Object) ([]point, bool) {
 	path := obj.Graphic.Line.ControlPath
-	if len(path) < 2 {
-		return
-	}
-	type point struct{ x, y float64 }
 	points := make([]point, 0, len(path))
 	for _, p := range path {
 		if len(p) < 2 {
 			c.warnings = append(c.warnings, fmt.Sprintf("object %s: control point needs x and y", obj.ID))
-			return
+			return nil, false
 		}
 		x, y := p[0]+obj.X, p[1]+obj.Y
 		if obj.Rotation != 0 {
@@ -186,47 +191,77 @@ func (c *converter) setWaypoints(obj *Object) {
 		}
 		points = append(points, point{x, y})
 	}
-	orthogonal := true
+	return points, true
+}
+
+func isOrthogonal(points []point) bool {
 	for i := 1; i < len(points); i++ {
-		orthogonal = orthogonal && (points[i-1].x == points[i].x || points[i-1].y == points[i].y)
+		if points[i-1].x != points[i].x && points[i-1].y != points[i].y {
+			return false
+		}
 	}
+	return true
+}
+
+// terminalExitStyle returns the exit/entry style for an edge end attached to a terminal vertex.
+func terminalExitStyle(obj *Object, terminal *Object, start, orthogonal bool) string {
+	data := constraintData(obj, start)
+	if data == nil {
+		return ""
+	}
+	x, y := data.PX, data.PY
+	angle := map[string]float64{"south": 270, "west": 180, "north": 90}[strings.ToLower(styleValue(terminal.cell.Style, "direction"))]
+	if angle != 0 {
+		x, y = rotatePoint(x, y, angle, .5, .5)
+	}
+	if orthogonal && !(x == .5 && y == .5) && obj.UID != "com.gliffy.shape.uml.uml_v2.class.association" {
+		return ""
+	}
+	key := "entry"
+	if start {
+		key = "exit"
+	}
+	return key + "X=" + format(x) + ";" + key + "Y=" + format(y) + ";" + key + "Perimeter=0;"
+}
+
+func deduplicatePoints(points []point) []point {
+	deduplicated := make([]point, 0, len(points))
+	for _, p := range points {
+		if len(deduplicated) == 0 || deduplicated[len(deduplicated)-1] != p {
+			deduplicated = append(deduplicated, p)
+		}
+	}
+	return deduplicated
+}
+
+func (c *converter) setWaypoints(obj *Object) {
+	cell, geo := obj.cell, obj.cell.Geometry
+	terminals := c.bindTerminals(obj)
+	geo.Relative = "1"
+	if len(obj.Graphic.Line.ControlPath) < 2 {
+		return
+	}
+	points, ok := c.controlPoints(obj)
+	if !ok {
+		return
+	}
+	orthogonal := isOrthogonal(points)
 	first, last := points[0], points[len(points)-1]
 	for i, start := range []bool{true, false} {
-		terminal := terminals[i]
-		if terminal == nil {
-			if start {
-				geo.SourcePoint = &MxPoint{X: format(first.x), Y: format(first.y), As: "sourcePoint"}
-				points = points[1:]
-			} else {
-				geo.TargetPoint = &MxPoint{X: format(last.x), Y: format(last.y), As: "targetPoint"}
-				points = points[:len(points)-1]
-			}
-			continue
-		}
-		if data := constraintData(obj, start); data != nil {
-			x, y := data.PX, data.PY
-			angle := map[string]float64{"south": 270, "west": 180, "north": 90}[strings.ToLower(styleValue(terminal.cell.Style, "direction"))]
-			if angle != 0 {
-				x, y = rotatePoint(x, y, angle, .5, .5)
-			}
-			if !orthogonal || (x == .5 && y == .5) || obj.UID == "com.gliffy.shape.uml.uml_v2.class.association" {
-				key := "entry"
-				if start {
-					key = "exit"
-				}
-				cell.Style += key + "X=" + format(x) + ";" + key + "Y=" + format(y) + ";" + key + "Perimeter=0;"
-			}
+		switch {
+		case terminals[i] != nil:
+			cell.Style += terminalExitStyle(obj, terminals[i], start, orthogonal)
+		case start:
+			geo.SourcePoint = &MxPoint{X: format(first.x), Y: format(first.y), As: "sourcePoint"}
+			points = points[1:]
+		default:
+			geo.TargetPoint = &MxPoint{X: format(last.x), Y: format(last.y), As: "targetPoint"}
+			points = points[:len(points)-1]
 		}
 	}
 	if orthogonal {
 		cell.Style += "edgeStyle=orthogonalEdgeStyle;"
-		deduplicated := make([]point, 0, len(points))
-		for _, p := range points {
-			if len(deduplicated) == 0 || deduplicated[len(deduplicated)-1] != p {
-				deduplicated = append(deduplicated, p)
-			}
-		}
-		points = deduplicated
+		points = deduplicatePoints(points)
 		if len(points) == 0 && ((terminals[0] == nil) != (terminals[1] == nil)) {
 			center := point{first.x + (last.x-first.x)/2, first.y + (last.y-first.y)/2}
 			points = []point{center, center}

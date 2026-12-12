@@ -3,6 +3,7 @@ package goconfluence
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,15 +12,22 @@ import (
 
 // Results array
 type Results struct {
-	ID       string    `json:"id,omitempty"`
-	Type     string    `json:"type,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Content  Content   `json:"content"`
-	Excerpt  string    `json:"excerpt,omitempty"`
-	Title    string    `json:"title,omitempty"`
-	URL      string    `json:"url,omitempty"`
-	Links    *Links    `json:"_links,omitempty"`
-	Metadata *Metadata `json:"metadata,omitempty"`
+	ID         string      `json:"id,omitempty"`
+	Type       string      `json:"type,omitempty"`
+	Status     string      `json:"status,omitempty"`
+	Content    Content     `json:"content"`
+	Body       *Body       `json:"body,omitempty"`
+	Excerpt    string      `json:"excerpt,omitempty"`
+	Title      string      `json:"title,omitempty"`
+	URL        string      `json:"url,omitempty"`
+	Links      *Links      `json:"_links,omitempty"`
+	Metadata   *Metadata   `json:"metadata,omitempty"`
+	Extensions *Extensions `json:"extensions,omitempty"`
+}
+
+// Extensions contains Confluence extension metadata such as sibling page position.
+type Extensions struct {
+	Position json.RawMessage `json:"position,omitempty"`
 }
 
 // Content specifies content properties
@@ -38,8 +46,10 @@ type Content struct {
 	Children  *Children  `json:"children,omitempty"`
 }
 
+// Children holds expanded child page and attachment listings.
 type Children struct {
-	Page *Search `json:"page,omitempty"`
+	Page       *Search `json:"page,omitempty"`
+	Attachment *Search `json:"attachment,omitempty"`
 }
 
 // Metadata specifies metadata properties
@@ -48,7 +58,7 @@ type Metadata struct {
 	MediaType  string      `json:"mediaType,omitempty"`
 	Comment    string      `json:"comment,omitempty"`
 	FileSize   int         `json:"fileSize,omitempty"`
-	FileId     string      `json:"fileId,omitempty"`
+	FileID     string      `json:"fileId,omitempty"`
 }
 
 // Properties defines properties of the editor
@@ -94,12 +104,6 @@ type Body struct {
 	View    *Storage `json:"view,omitempty"`
 }
 
-// BodyExportView holds the export_view information
-type BodyExportView struct {
-	ExportView *Storage `json:"export_view"`
-	View       *Storage `json:"view,omitempty"`
-}
-
 // Storage defines the storage information
 type Storage struct {
 	Value          string `json:"value"`
@@ -140,11 +144,6 @@ func (a *API) getContentChildEndpoint(id string, t string) (*url.URL, error) {
 	return a.getEndpoint("/content/" + id + "/child/" + t)
 }
 
-// getContentGenericEndpoint creates the correct api endpoint by given id and type
-func (a *API) getContentGenericEndpoint(id string, t string) (*url.URL, error) {
-	return a.getEndpoint("/content/" + id + "/" + t)
-}
-
 // ContentQuery defines the query parameters
 // used for content related searching
 // Query parameter values https://developer.atlassian.com/cloud/confluence/rest/#api-content-get
@@ -170,7 +169,7 @@ func (a *API) GetContentByID(ctx context.Context, id string, query ContentQuery)
 		return nil, err
 	}
 	ep.RawQuery = addContentQueryParams(query).Encode()
-	return a.SendContentRequest(ctx, ep, "GET", nil)
+	return a.SendContentRequest(ctx, ep, http.MethodGet, nil)
 }
 
 // ContentSearch results
@@ -181,120 +180,81 @@ type ContentSearch struct {
 	Size    int       `json:"size,omitempty"`
 }
 
-// addQueryParameters add the given url.Values into a query string without escaping (for Confluence CQL)
-func addQueryParameters(v url.Values) string {
-	if len(v) == 0 {
-		return ""
-	}
-	var buf strings.Builder
-	// To minimize allocations, we eschew iterators and pre-size the slice in
-	// which we collect v's keys.
-	keys := make([]string, len(v))
-	var i int
-	for k := range v {
-		keys[i] = k
-		i++
-	}
-	for _, k := range keys {
-		vs := v[k]
-		for _, v := range vs {
-			if buf.Len() > 0 {
-				buf.WriteByte('&')
-			}
-			buf.WriteString(k)
-			buf.WriteByte('=')
-			buf.WriteString(v)
-		}
-	}
-	return buf.String()
-}
-
 // GetContent querys content using a query parameters
 func (a *API) GetContent(ctx context.Context, query ContentQuery) (*ContentSearch, error) {
 	ep, err := a.getContentEndpoint()
 	if err != nil {
 		return nil, err
 	}
-	ep.RawQuery = addQueryParameters(*addContentQueryParams(query))
+	ep.RawQuery = addContentQueryParams(query).Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
 	if err != nil {
-		return nil, err
-	}
-
-	res, err := a.Request(req)
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create content listing request: %w", err)
 	}
 
 	var search ContentSearch
-
-	err = json.Unmarshal(res, &search)
-	if err != nil {
-		return nil, err
+	if err := a.requestJSON(req, &search); err != nil {
+		return nil, fmt.Errorf("list Confluence content: %w", err)
 	}
 	return &search, nil
 }
 
 // GetChildPages returns a content list of child page objects
 func (a *API) GetChildPages(ctx context.Context, id string) (*Search, error) {
-	return a.getChildContent(ctx, id, "page")
+	return a.CompleteChildContent(ctx, id, "page", nil)
 }
 
-func (a *API) getChildContent(ctx context.Context, id, contentType string) (*Search, error) {
-	var (
-		results      []Results
-		searchResult Search
-	)
-
+// CompleteChildContent returns a complete child listing, retaining expanded results
+// and fetching only their advertised next pages. A nil listing fetches the first page.
+func (a *API) CompleteChildContent(ctx context.Context, id, contentType string, initial *Search) (*Search, error) {
 	ep, err := a.getContentChildEndpoint(id, contentType)
 	if err != nil {
 		return nil, err
 	}
 
-	query := ContentQuery{
-		Start: 0,
-		Limit: 25,
+	query := ContentQuery{Limit: 200}
+	if contentType == "page" {
+		query.Expand = []string{"extensions.position"}
+	} else {
+		query.Expand = []string{"metadata"}
 	}
-
-	searchResult.Start = 0
-
+	var results []Results
+	current := initial
 	for {
+		if current != nil {
+			results = append(results, current.Results...)
+			if current.Links.Next == "" {
+				break
+			}
+			next, err := url.Parse(current.Links.Next)
+			if err != nil {
+				return nil, fmt.Errorf("parse child pagination link for %s of %q: %w", contentType, id, err)
+			}
+			start, err := strconv.Atoi(next.Query().Get("start"))
+			if err != nil {
+				return nil, fmt.Errorf("parse child pagination offset for %s of %q: %w", contentType, id, err)
+			}
+			if start <= current.Start {
+				return nil, fmt.Errorf("invalid child pagination offset %d for %s of %q after %d", start, contentType, id, current.Start)
+			}
+			query.Start = start
+		}
 		ep.RawQuery = addContentQueryParams(query).Encode()
 		s, err := a.SendSearchRequest(ctx, ep, "GET")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list child %s of %q at offset %d: %w", contentType, id, query.Start, err)
 		}
-		results = append(results, s.Results...)
-		pageLimit := query.Limit
-		if s.Limit > 0 && s.Limit < pageLimit {
-			pageLimit = s.Limit
-		}
-		if len(s.Results) < pageLimit {
-			break
-		}
-		query.Start += len(s.Results)
+		// Some servers omit start from their response, even on a later page.
+		s.Start = query.Start
+		current = s
 	}
-
-	searchResult.Limit = len(results)
-	searchResult.Size = len(results)
-	searchResult.Results = results
-
-	return &searchResult, nil
-}
-
-// GetComments returns a list of comments belonging to id
-func (a *API) GetComments(ctx context.Context, id string) (*Search, error) {
-	ep, err := a.getContentChildEndpoint(id, "comment")
-	if err != nil {
-		return nil, err
-	}
-	return a.SendSearchRequest(ctx, ep, "GET")
+	return &Search{Limit: len(results), Size: len(results), Results: results}, nil
 }
 
 // GetAttachments returns all attachments belonging to id.
 func (a *API) GetAttachments(ctx context.Context, id string) (*Search, error) {
-	return a.getChildContent(ctx, id, "attachment")
+	return a.CompleteChildContent(ctx, id, "attachment", nil)
 }
 
 // History contains object history information
@@ -317,74 +277,8 @@ type LastUpdated struct {
 	ConfRev      string `json:"confRev"`
 }
 
-// GetHistory returns history information
-func (a *API) GetHistory(ctx context.Context, id string) (*History, error) {
-	ep, err := a.getContentGenericEndpoint(id, "history")
-	if err != nil {
-		return nil, err
-	}
-	return a.SendHistoryRequest(ctx, ep, "GET")
-}
-
-// Labels is the label containter type
-type Labels struct {
-	Labels []Label `json:"results"`
-	Start  int     `json:"start,omitempty"`
-	Limit  int     `json:"limit,omitempty"`
-	Size   int     `json:"size,omitempty"`
-}
-
-// Label contains label information
-type Label struct {
-	Prefix string `json:"prefix"`
-	Name   string `json:"name"`
-	ID     string `json:"id,omitempty"`
-	Label  string `json:"label,omitempty"`
-}
-
-// GetLabels returns a list of labels attachted to a content object
-func (a *API) GetLabels(ctx context.Context, id string) (*Labels, error) {
-	ep, err := a.getContentGenericEndpoint(id, "label")
-	if err != nil {
-		return nil, err
-	}
-	return a.SendLabelRequest(ctx, ep, "GET", nil)
-}
-
-// AddLabels returns adds labels
-func (a *API) AddLabels(ctx context.Context, id string, labels *[]Label) (*Labels, error) {
-	ep, err := a.getContentGenericEndpoint(id, "label")
-	if err != nil {
-		return nil, err
-	}
-	return a.SendLabelRequest(ctx, ep, "POST", labels)
-}
-
-// DeleteLabel removes a label by name from content identified by id
-func (a *API) DeleteLabel(ctx context.Context, id string, name string) (*Labels, error) {
-	ep, err := a.getContentGenericEndpoint(id, "label/"+name)
-	if err != nil {
-		return nil, err
-	}
-	return a.SendLabelRequest(ctx, ep, "DELETE", nil)
-}
-
-// ContentVersionResult contains the version results
-type ContentVersionResult struct {
-	Result []Version `json:"results"`
-}
-
-// GetContentVersion gets all versions of this content
-func (a *API) GetContentVersion(ctx context.Context, id string) (*ContentVersionResult, error) {
-	ep, err := a.getContentGenericEndpoint(id, "version")
-	if err != nil {
-		return nil, err
-	}
-	return a.SendContentVersionRequest(ctx, ep, "GET")
-}
-
 // addContentQueryParams adds the defined query parameters
-func addContentQueryParams(query ContentQuery) *url.Values {
+func addContentQueryParams(query ContentQuery) url.Values {
 
 	data := url.Values{}
 	if len(query.Expand) != 0 {
@@ -421,5 +315,5 @@ func addContentQueryParams(query ContentQuery) *url.Values {
 	if query.Type != "" {
 		data.Set("type", query.Type)
 	}
-	return &data
+	return data
 }

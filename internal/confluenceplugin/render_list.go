@@ -9,6 +9,7 @@ import (
 	"github.com/JohannesKaufmann/dom"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/marker"
+	"github.com/c4rth/conf2md/internal/bufpool"
 	"golang.org/x/net/html"
 )
 
@@ -46,7 +47,7 @@ func renderMultilineListItem(w converter.Writer, content []byte, indentCount int
 	}
 }
 
-func (cp *confluencePlugin) renderList(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
+func (cp *Plugin) renderList(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	items := make([]*html.Node, 0)
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.ElementNode && child.Data == "li" {
@@ -74,13 +75,14 @@ func (cp *confluencePlugin) renderList(ctx converter.Context, w converter.Writer
 		}
 	}
 
-	WriteString(w, "\n\n")
+	writeString(w, "\n\n")
 	renderedItems := 0
 	for i, item := range items {
-		var content bytes.Buffer
-		ctx.RenderChildNodes(ctx, &content, item)
+		content := bufpool.Get()
+		ctx.RenderChildNodes(ctx, content, item)
 		rendered := bytes.TrimSpace(content.Bytes())
 		if len(rendered) == 0 {
+			bufpool.Put(content)
 			continue
 		}
 
@@ -88,20 +90,34 @@ func (cp *confluencePlugin) renderList(ctx converter.Context, w converter.Writer
 		if node.Data == "ol" {
 			prefix = fmt.Sprintf("%0*d. ", width, numbers[i])
 		}
-		WriteString(w, prefix)
+		writeString(w, prefix)
 		rendered = trimListNewlines(rendered)
 		rendered = trimListHardBreaks(rendered)
 		rendered = ctx.UnEscapeContent(rendered)
 		renderMultilineListItem(w, rendered, 4)
+		bufpool.Put(content)
 
 		renderedItems++
 		if renderedItems < len(items) {
-			WriteString(w, "\n")
+			writeString(w, "\n")
 		}
-		
+
 	}
-	WriteString(w, endingListMarker + "\n")
+	if isWithinTable(node) {
+		writeString(w, "\n")
+	} else {
+		writeString(w, endingListMarker+"\n")
+	}
 	return converter.RenderSuccess
+}
+
+func isWithinTable(node *html.Node) bool {
+	for parent := node.Parent; parent != nil; parent = parent.Parent {
+		if dom.NodeName(parent) == "table" {
+			return true
+		}
+	}
+	return false
 }
 
 func trimListNewlines(content []byte) []byte {
