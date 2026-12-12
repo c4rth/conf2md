@@ -3,6 +3,7 @@ package goconfluence
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,9 +24,8 @@ func NewAPI(baseURL string, subpath string, username string, token string) (*API
 	}
 
 	u, err := url.ParseRequestURI(baseURL)
-
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse Confluence base URL: %w", err)
 	}
 
 	a := new(API)

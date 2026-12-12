@@ -17,6 +17,9 @@ import (
 // traceBodyLimit bounds how much of a response body a trace line copies.
 const traceBodyLimit = 8 << 10
 
+// errEmptyResponse reports a successful response without a JSON body.
+var errEmptyResponse = errors.New("empty response body")
+
 // APIError reports a non-2xx response from the Confluence API.
 type APIError struct {
 	// StatusCode is the HTTP status code returned by the server.
@@ -103,7 +106,7 @@ func (a *API) Request(req *http.Request) ([]byte, error) {
 	tracing := a.traceEnabled()
 	resp, err := a.send(req, tracing)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("send %s request: %w", req.Method, err)
 	}
 	defer resp.Body.Close()
 	if hasNoContent(resp) {
@@ -122,7 +125,7 @@ func (a *API) Request(req *http.Request) ([]byte, error) {
 // requestJSON sends req and decodes the JSON response into out. Without trace
 // logging the body is decoded straight from the connection, so large results
 // are never held as raw bytes next to the decoded value. An empty response
-// returns io.EOF.
+// is reported with errEmptyResponse.
 func (a *API) requestJSON(req *http.Request, out any) error {
 	tracing := a.traceEnabled()
 	resp, err := a.send(req, tracing)
@@ -131,20 +134,29 @@ func (a *API) requestJSON(req *http.Request, out any) error {
 	}
 	defer resp.Body.Close()
 	if hasNoContent(resp) {
-		return io.EOF
+		return errEmptyResponse
 	}
 	if tracing {
-		res, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return fmt.Errorf("read response body: %w", err)
+		res, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			return fmt.Errorf("read response body: %w", readErr)
 		}
 		a.traceResponse(resp, res)
 		if len(res) == 0 {
-			return io.EOF
+			return errEmptyResponse
 		}
-		return json.Unmarshal(res, out)
+		err = json.Unmarshal(res, out)
+	} else {
+		err = json.NewDecoder(resp.Body).Decode(out)
+		// The decoder reports io.EOF only when the body holds no JSON value at all.
+		if errors.Is(err, io.EOF) {
+			return errEmptyResponse
+		}
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	if err != nil {
+		return fmt.Errorf("decode JSON response: %w", err)
+	}
+	return nil
 }
 
 // traceRequest dumps the request at trace level without credentials.
@@ -160,7 +172,7 @@ func (a *API) traceRequest(req *http.Request) {
 		a.logger.Trace().Err(err).Msg("Failed to dump request")
 		return
 	}
-	a.logger.Trace().Msg(string(requestDump))
+	a.logger.Trace().Bytes("request", requestDump).Msg("HTTP request dump")
 }
 
 // traceResponse logs text bodies at trace level and only the size of binary ones.
@@ -170,11 +182,12 @@ func (a *API) traceResponse(resp *http.Response, body []byte) {
 		contentType = http.DetectContentType(body)
 	}
 	if isTextContentType(contentType) {
+		event := a.logger.Trace()
 		if len(body) > traceBodyLimit {
-			a.logger.Trace().Int("bytes", len(body)).Msg(string(body[:traceBodyLimit]) + "... [truncated]")
-			return
+			event.Int("bytes", len(body)).Bool("truncated", true)
+			body = body[:traceBodyLimit]
 		}
-		a.logger.Trace().Msg(string(body))
+		event.Bytes("body", body).Msg("HTTP response body")
 		return
 	}
 	a.logger.Trace().Int("bytes", len(body)).Msg("Binary response body omitted")
@@ -224,14 +237,14 @@ func (a *API) SendContentRequest(ctx context.Context, ep *url.URL, method string
 	if c != nil {
 		js, err := json.Marshal(c)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode content request body: %w", err)
 		}
 		body = bytes.NewReader(js)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, ep.String(), body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create %s content request for %q: %w", method, ep.EscapedPath(), err)
 	}
 
 	if body != nil {
@@ -239,8 +252,8 @@ func (a *API) SendContentRequest(ctx context.Context, ep *url.URL, method string
 	}
 
 	var content Content
-	if err := a.requestJSON(req, &content); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+	if err := a.requestJSON(req, &content); err != nil && !errors.Is(err, errEmptyResponse) {
+		return nil, fmt.Errorf("request content (%s %q): %w", method, ep.EscapedPath(), err)
 	}
 	return &content, nil
 }
@@ -250,12 +263,12 @@ func (a *API) SendSearchRequest(ctx context.Context, ep *url.URL, method string)
 
 	req, err := http.NewRequestWithContext(ctx, method, ep.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create %s search request for %q: %w", method, ep.EscapedPath(), err)
 	}
 
 	var search Search
 	if err := a.requestJSON(req, &search); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("request search results (%s %q): %w", method, ep.EscapedPath(), err)
 	}
 	return &search, nil
 }

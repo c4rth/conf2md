@@ -2,6 +2,7 @@ package confluenceplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,7 +18,7 @@ func (r *Resolver) include(ctx context.Context, macro *html.Node, space string) 
 	}
 	target, err := r.resolvePageReference(ctx, macro, space)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolving %s macro: %w", macroName(macro), err)
+		return nil, nil, fmt.Errorf("resolve %s macro: %w", macroName(macro), err)
 	}
 	doc, err := r.parsedBody(ctx, target)
 	if err != nil {
@@ -26,7 +27,7 @@ func (r *Resolver) include(ctx context.Context, macro *html.Node, space string) 
 	if macroName(macro) == "excerpt-include" {
 		doc, err = firstExcerptBody(doc)
 		if err != nil {
-			return nil, nil, fmt.Errorf("resolving excerpt-include for page %q: %w", target.Title, err)
+			return nil, nil, fmt.Errorf("resolve excerpt-include for page %q: %w", target.Title, err)
 		}
 	}
 	return doc, target, nil
@@ -39,7 +40,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 	}
 	if pageID == "" {
 		if title == "" {
-			return nil, fmt.Errorf("macro does not specify a page")
+			return nil, errors.New("macro does not specify a page")
 		}
 		if space == "" {
 			return nil, fmt.Errorf("no space key is available for page %q", title)
@@ -61,7 +62,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 
 				id, err := r.source.ResolvePageID(ctx, space, title)
 				if err != nil {
-					return "", fmt.Errorf("finding page %q in space %q: %w", title, space, err)
+					return "", fmt.Errorf("find page %q in space %q: %w", title, space, err)
 				}
 				r.mu.Lock()
 				r.refs[refKey] = id
@@ -76,7 +77,7 @@ func (r *Resolver) resolvePageReference(ctx context.Context, macro *html.Node, c
 	}
 	page, err := r.getPage(ctx, pageID)
 	if err != nil {
-		return nil, fmt.Errorf("fetching page %q: %w", title, err)
+		return nil, fmt.Errorf("fetch page %q: %w", title, err)
 	}
 	return page, nil
 }
@@ -123,7 +124,7 @@ func firstExcerptBody(doc *html.Node) (*html.Node, error) {
 				return body, nil
 			}
 		}
-		return nil, fmt.Errorf("excerpt macro has no body")
+		return nil, errors.New("excerpt macro has no body")
 	}
-	return nil, fmt.Errorf("page has no excerpt macro")
+	return nil, errors.New("page has no excerpt macro")
 }

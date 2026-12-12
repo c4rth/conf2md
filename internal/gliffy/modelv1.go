@@ -213,7 +213,7 @@ func identifier(raw json.RawMessage) (string, error) {
 	}
 	var number json.Number
 	if err := json.Unmarshal(raw, &number); err != nil {
-		return "", fmt.Errorf("invalid Gliffy identifier %s: %w", raw, err)
+		return "", fmt.Errorf("decode Gliffy identifier %s: %w", raw, err)
 	}
 	return number.String(), nil
 }
@@ -227,11 +227,11 @@ func (r *Resource) UnmarshalJSON(data []byte) error {
 	}
 	decoded.plain = (*plain)(r)
 	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf("decode Gliffy resource: %w", err)
 	}
 	id, err := identifier(decoded.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("decode resource id: %w", err)
 	}
 	r.ID = id
 	return nil
@@ -246,7 +246,7 @@ func (s *SVG) UnmarshalJSON(data []byte) error {
 	}
 	decoded.plain = (*plain)(s)
 	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf("decode Gliffy SVG: %w", err)
 	}
 	s.EmbeddedResourceID = nil
 	if len(decoded.EmbeddedResourceID) == 0 || string(decoded.EmbeddedResourceID) == "null" {
@@ -254,7 +254,7 @@ func (s *SVG) UnmarshalJSON(data []byte) error {
 	}
 	id, err := identifier(decoded.EmbeddedResourceID)
 	if err != nil {
-		return err
+		return fmt.Errorf("decode SVG embeddedResourceId: %w", err)
 	}
 	s.EmbeddedResourceID = &id
 	return nil
@@ -269,11 +269,11 @@ func (o *Object) UnmarshalJSON(data []byte) error {
 	}
 	decoded.plain = (*plain)(o)
 	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf("decode Gliffy object: %w", err)
 	}
 	id, err := identifier(decoded.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("decode object id: %w", err)
 	}
 	o.ID = id
 	return nil
@@ -288,11 +288,11 @@ func (c *ConstraintData) UnmarshalJSON(data []byte) error {
 	}
 	decoded.plain = (*plain)(c)
 	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
+		return fmt.Errorf("decode Gliffy constraint: %w", err)
 	}
 	id, err := identifier(decoded.NodeID)
 	if err != nil {
-		return err
+		return fmt.Errorf("decode constraint nodeId: %w", err)
 	}
 	c.NodeID = id
 	return nil

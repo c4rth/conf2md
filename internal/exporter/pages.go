@@ -77,11 +77,11 @@ func uniqueChildPageNames(children []goconfluence.Results) []string {
 func (p *pageExporter) convertAndWritePage(ctx context.Context, content *goconfluence.Content, outputDir, filename string, mkDoc *mkdocs.Node) (*mkdocs.Node, RenderResult, error) {
 	result, err := p.renderer.Render(ctx, content, p.options.Markdown)
 	if err != nil {
-		return nil, RenderResult{}, fmt.Errorf("converting Confluence page '%s' to Markdown: %w", content.Title, err)
+		return nil, RenderResult{}, fmt.Errorf("convert Confluence page %q to Markdown: %w", content.Title, err)
 	}
 
 	outFile := filepath.Join(p.options.OutputDir, outputDir, filename+".md")
-	p.logger.Debug().Msgf("adding page to MkDocs: %s with title: %s", outFile, content.Title)
+	p.logger.Debug().Str("file", outFile).Str("title", content.Title).Msg("adding page to MkDocs")
 	relativePath, err := filepath.Rel(p.options.OutputDir, outFile)
 	if err != nil {
 		return nil, RenderResult{}, fmt.Errorf("resolve MkDocs page path: %w", err)
@@ -92,8 +92,8 @@ func (p *pageExporter) convertAndWritePage(ctx context.Context, content *goconfl
 	)
 	mkDoc.AddChild(childMkDoc)
 	if err := p.output.WriteFile(outFile, result.Markdown); err != nil {
-		return nil, RenderResult{}, fmt.Errorf("writing Markdown file: %w", err)
+		return nil, RenderResult{}, fmt.Errorf("write Markdown file: %w", err)
 	}
-	p.logger.Info().Msgf("markdown file written to: %s", outFile)
+	p.logger.Info().Str("file", outFile).Msg("wrote markdown file")
 	return childMkDoc, result, nil
 }

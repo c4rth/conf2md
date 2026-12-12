@@ -2,13 +2,37 @@ package confluenceplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+
 	"github.com/c4rth/conf2md/internal/goconfluence"
 )
+
+func TestDetailsSummaryRequiresConnection(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		resolver *Resolver
+	}{
+		{"no resolver", nil},
+		{"resolver without source", NewResolver(nil)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			plugin := New(gfmFlavor(t), WithRemoteMacros(tt.resolver, nil, ""))
+			conv := converter.NewConverter(converter.WithPlugins(plugin))
+			if _, err := conv.ConvertString(`<ac:structured-macro ac:name="detailssummary"></ac:structured-macro>`); err != nil {
+				t.Fatal(err)
+			}
+			if err := plugin.Err(); !errors.Is(err, errDetailsSummaryRequiresConnection) {
+				t.Errorf("plugin.Err() = %v, want the missing-connection sentinel", err)
+			}
+		})
+	}
+}
 
 func TestSplitReportColumnsSupportsQuotedCommas(t *testing.T) {
 	got := splitReportColumns(`Status, "My ""new"" column, yes", Owner`)

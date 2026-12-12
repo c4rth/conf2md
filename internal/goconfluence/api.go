@@ -1,6 +1,7 @@
 package goconfluence
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 
@@ -27,5 +28,9 @@ func (a *API) Logger() zerolog.Logger {
 }
 
 func (a *API) getEndpoint(path string) (*url.URL, error) {
-	return url.ParseRequestURI(a.BaseURL.String() + a.Subpath + path)
+	ep, err := url.ParseRequestURI(a.BaseURL.String() + a.Subpath + path)
+	if err != nil {
+		return nil, fmt.Errorf("build Confluence endpoint for %q: %w", path, err)
+	}
+	return ep, nil
 }

@@ -2,6 +2,7 @@ package confluenceplugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -93,21 +94,21 @@ func (r *Resolver) parsedBody(ctx context.Context, page *goconfluence.Content) (
 
 // GliffyReferences returns the cross-page Gliffy references of an included page. The page is parsed again
 // when its cache entry was already released, so a release by another subtree cannot hide diagrams.
-func (r *Resolver) GliffyReferences(page *goconfluence.Content) []GliffyReference {
+func (r *Resolver) GliffyReferences(page *goconfluence.Content) ([]GliffyReference, error) {
 	if r == nil || page == nil {
-		return nil
+		return nil, nil
 	}
 	r.mu.Lock()
 	cached, ok := r.parsed[page.ID]
 	r.mu.Unlock()
 	if ok {
-		return cached.gliffy
+		return cached.gliffy, nil
 	}
 	body, err := parseStorage(page.Body.Storage.Value)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("parse page %s: %w", page.ID, err)
 	}
-	return GliffyReferences(body, page.ID)
+	return GliffyReferences(body, page.ID), nil
 }
 
 // Forget drops the cached pages, parsed trees and title lookups of the given page IDs.
@@ -150,11 +151,11 @@ func macroParameters(node *html.Node) map[string]string {
 func parseStorage(content string) (*html.Node, error) {
 	doc, err := html.Parse(strings.NewReader(NormalizeHTML(content)))
 	if err != nil {
-		return nil, fmt.Errorf("parsing Confluence storage: %w", err)
+		return nil, fmt.Errorf("parse Confluence storage: %w", err)
 	}
 	body := findFirstElement(doc, "body")
 	if body == nil {
-		return nil, fmt.Errorf("parsed Confluence storage has no body")
+		return nil, errors.New("parsed Confluence storage has no body")
 	}
 	return body, nil
 }

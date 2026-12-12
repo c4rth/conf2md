@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/c4rth/conf2md/internal/flavor"
 	"github.com/c4rth/conf2md/internal/mkdocs"
 	"github.com/c4rth/conf2md/internal/storage"
 )
@@ -40,12 +41,17 @@ func ConvertConfluenceToMarkdown(ctx context.Context, options ExportOptions, sou
 var _ OutputWriter = storage.FileSystem{}
 
 func convertToMarkdown(ctx context.Context, options ExportOptions, source PageSource, output OutputWriter) error {
+	if _, err := flavor.Parse(options.Markdown); err != nil {
+		return err
+	}
 	logger := options.Logger
 	start := time.Now()
-	defer func() { logger.Info().Dur("elapsed", time.Since(start)).Msg("conversion completed") }()
+	defer func() {
+		logger.Info().Str("elapsed", fmt.Sprintf("%.2fs", time.Since(start).Seconds())).Msg("conversion completed")
+	}()
 	mkDoc := mkdocs.New("root", "root")
 	if err := output.RemoveDir(options.OutputDir, "docs"); err != nil {
-		return fmt.Errorf("removing previous docs directory: %w", err)
+		return fmt.Errorf("remove previous docs directory: %w", err)
 	}
 	var conversionErr error
 	if options.Local {
@@ -61,11 +67,11 @@ func convertToMarkdown(ctx context.Context, options ExportOptions, source PageSo
 	}
 	mkDocsYaml, err := mkDoc.Generate()
 	if err != nil {
-		return fmt.Errorf("generating MkDocs configuration: %w", err)
+		return fmt.Errorf("generate MkDocs configuration: %w", err)
 	}
 	mkDocsFile := filepath.Join(options.OutputDir, "mkdocs.yml")
 	if err := output.WriteFile(mkDocsFile, []byte(mkDocsYaml)); err != nil {
-		return fmt.Errorf("writing 'mkdocs.yml' to '%s': %w", mkDocsFile, err)
+		return fmt.Errorf("write 'mkdocs.yml' to %q: %w", mkDocsFile, err)
 	}
 	logger.Info().Str("file", mkDocsFile).Msg("wrote mkdocs.yml")
 	return conversionErr
@@ -78,12 +84,12 @@ func convertLocal(ctx context.Context, options ExportOptions, output OutputWrite
 	logger.Info().Str("file", fileFullPath).Msg("reading local file")
 	content, err := os.ReadFile(fileFullPath)
 	if err != nil {
-		return fmt.Errorf("opening file '%s': %w", fileFullPath, err)
+		return fmt.Errorf("open file %q: %w", fileFullPath, err)
 	}
 	// convert
 	md, err := convertContent(ctx, string(content), options.Markdown, logger.With().Str("component", "renderer").Logger())
 	if err != nil {
-		return fmt.Errorf("converting local file '%s' to Markdown: %w", fileFullPath, err)
+		return fmt.Errorf("convert local file %q to Markdown: %w", fileFullPath, err)
 	}
 	// output file
 	outFile := filepath.Join(options.OutputDir, "docs", "index.md")
@@ -95,7 +101,7 @@ func convertLocal(ctx context.Context, options ExportOptions, output OutputWrite
 	// write output
 	err = output.WriteFile(outFile, md)
 	if err != nil {
-		return fmt.Errorf("writing Markdown file: %w", err)
+		return fmt.Errorf("write Markdown file: %w", err)
 	}
 	logger.Info().Str("file", outFile).Msg("wrote markdown file")
 	return nil

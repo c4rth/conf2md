@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,8 +62,10 @@ func TestWriteJSONFilePreservesFormattingAndExistingFileOnError(t *testing.T) {
 	if err := os.WriteFile(target, []byte("existing"), filePerm); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteJSONFile(target, map[string]any{"invalid": make(chan int)}); err == nil {
-		t.Fatal("WriteJSONFile() succeeded with an unsupported JSON value")
+	err = WriteJSONFile(target, map[string]any{"invalid": make(chan int)})
+	if _, ok := errors.AsType[*json.UnsupportedTypeError](err); !ok ||
+		!strings.Contains(err.Error(), fmt.Sprintf("write %q: encode JSON", target)) {
+		t.Fatalf("WriteJSONFile() error = %v, want destination, JSON operation and wrapped unsupported-type error", err)
 	}
 	data, err = os.ReadFile(target)
 	if err != nil {

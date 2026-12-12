@@ -4,6 +4,7 @@
 package flavor
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/net/html"
 )
 
+// Supported flavor names. An empty name selects MarkdownPymdownx.
 const (
 	MarkdownPymdownx = "pymdownx"
 	MarkdownGFM      = "gfm"
@@ -38,12 +40,17 @@ type Flavor interface {
 	Superscript() Delimiters
 }
 
-// New returns the flavor for the given name, defaulting to pymdownx.
-func New(name string) Flavor {
-	if name == MarkdownGFM {
-		return gfm{}
+// Parse returns the flavor for the given name. An empty name selects pymdownx;
+// any other unsupported name is an error.
+func Parse(name string) (Flavor, error) {
+	switch name {
+	case "", MarkdownPymdownx:
+		return pymdownx{}, nil
+	case MarkdownGFM:
+		return gfm{}, nil
+	default:
+		return nil, fmt.Errorf("markdown flavor must be %q or %q, got %q", MarkdownPymdownx, MarkdownGFM, name)
 	}
-	return pymdownx{}
 }
 
 func write(w converter.Writer, s string) {

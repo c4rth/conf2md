@@ -11,9 +11,13 @@ import (
 func (a *API) attachmentRequest(ctx context.Context, downloadURL string) (*http.Request, error) {
 	ep, err := url.ParseRequestURI(a.BaseURL.String() + downloadURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse attachment download URL: %w", err)
 	}
-	return http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create download request for attachment %q: %w", ep.EscapedPath(), err)
+	}
+	return req, nil
 }
 
 // GetAttachmentByURL returns the attachment body from its download URL.
@@ -25,7 +29,7 @@ func (a *API) GetAttachmentByURL(ctx context.Context, downloadURL string) ([]byt
 
 	res, err := a.Request(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("download attachment %q: %w", req.URL.EscapedPath(), err)
 	}
 	return res, nil
 }
@@ -38,12 +42,12 @@ func (a *API) GetAttachmentTo(ctx context.Context, downloadURL string, w io.Writ
 	}
 	resp, err := a.send(req, a.traceEnabled())
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("download attachment %q: %w", req.URL.EscapedPath(), err)
 	}
 	defer resp.Body.Close()
 	written, err := io.Copy(w, resp.Body)
 	if err != nil {
-		return written, fmt.Errorf("copy attachment body: %w", err)
+		return written, fmt.Errorf("copy attachment body for %q: %w", req.URL.EscapedPath(), err)
 	}
 	return written, nil
 }

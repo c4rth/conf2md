@@ -2,6 +2,9 @@ package gliffy
 
 import (
 	"encoding/xml"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -94,5 +97,16 @@ func TestConvertGliffyV2UsesDefaultPage(t *testing.T) {
 	}
 	if cell := model.Root.Cells[2]; cell.ID != "2" || cell.Parent != "1" || cell.Vertex != "1" {
 		t.Errorf("unexpected converted object cell: %+v", cell)
+	}
+}
+
+func TestEncodeCellReportsIDOnWriteFailure(t *testing.T) {
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	cell := MxCell{ID: "node-7", UserObject: &MxUserObject{Label: strings.Repeat("x", 8192)}}
+	err := xml.NewEncoder(w).Encode(cell)
+	if !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), `mxCell "node-7"`) {
+		t.Errorf("Encode() error = %v, want cell ID and underlying write error", err)
 	}
 }

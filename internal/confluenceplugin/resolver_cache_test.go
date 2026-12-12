@@ -32,8 +32,8 @@ func TestResolverParsesEachPageOnceAndReturnsCopies(t *testing.T) {
 	}
 
 	want := []GliffyReference{{PageID: "9", Name: "d"}}
-	if got := resolver.GliffyReferences(page); len(got) != 1 || got[0] != want[0] {
-		t.Errorf("GliffyReferences(7) = %v, want %v", got, want)
+	if got, err := resolver.GliffyReferences(page); err != nil || len(got) != 1 || got[0] != want[0] {
+		t.Errorf("GliffyReferences(7) = %v, %v, want %v", got, err, want)
 	}
 }
 

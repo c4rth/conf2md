@@ -1,10 +1,23 @@
 package confluenceplugin
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/c4rth/conf2md/internal/flavor"
+)
+
+func gfmFlavor(t *testing.T) flavor.Flavor {
+	t.Helper()
+	f, err := flavor.Parse(flavor.MarkdownGFM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
 
 func TestWithRemoteMacrosHandlesNilPage(t *testing.T) {
 	resolver := NewResolver(nil)
-	plugin := New("gfm", WithRemoteMacros(resolver, nil, "DEFAULT"))
+	plugin := New(gfmFlavor(t), WithRemoteMacros(resolver, nil, "DEFAULT"))
 
 	if plugin.resolver != resolver {
 		t.Error("WithRemoteMacros() did not retain the resolver")

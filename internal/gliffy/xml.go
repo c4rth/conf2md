@@ -2,10 +2,18 @@ package gliffy
 
 import (
 	"encoding/xml"
+	"fmt"
 )
 
 // MarshalXML used by xml marshalling
 func (c MxCell) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
+	if err := c.encodeXML(encoder, start); err != nil {
+		return fmt.Errorf("encode mxCell %q: %w", c.ID, err)
+	}
+	return nil
+}
+
+func (c MxCell) encodeXML(encoder *xml.Encoder, start xml.StartElement) error {
 	if c.UserObject != nil {
 		wrapper := xml.StartElement{Name: xml.Name{Local: "UserObject"},
 			Attr: []xml.Attr{{Name: xml.Name{Local: "id"}, Value: c.ID}}}
@@ -20,7 +28,7 @@ func (c MxCell) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error {
 			return err
 		}
 		c.UserObject, c.ID, c.Value, c.HasValue = nil, "", "", false
-		if err := c.MarshalXML(encoder, xml.StartElement{}); err != nil {
+		if err := c.encodeXML(encoder, xml.StartElement{}); err != nil {
 			return err
 		}
 		return encoder.EncodeToken(wrapper.End())
@@ -73,21 +81,24 @@ func (g MxGeometry) MarshalXML(encoder *xml.Encoder, start xml.StartElement) err
 		}
 	}
 	if err := encoder.EncodeToken(start); err != nil {
-		return err
+		return fmt.Errorf("start mxGeometry: %w", err)
 	}
 	if g.Points != nil {
 		if err := encoder.EncodeElement(g.Points, xml.StartElement{Name: xml.Name{Local: "Array"}}); err != nil {
-			return err
+			return fmt.Errorf("encode geometry route: %w", err)
 		}
 	}
 	for _, point := range []*MxPoint{g.SourcePoint, g.TargetPoint, g.Offset} {
 		if point != nil {
 			if err := encoder.EncodeElement(point, xml.StartElement{Name: xml.Name{Local: "mxPoint"}}); err != nil {
-				return err
+				return fmt.Errorf("encode geometry point %q: %w", point.As, err)
 			}
 		}
 	}
-	return encoder.EncodeToken(start.End())
+	if err := encoder.EncodeToken(start.End()); err != nil {
+		return fmt.Errorf("end mxGeometry: %w", err)
+	}
+	return nil
 }
 
 // MarshalXML encodes the points as an mxPoint array.
@@ -95,14 +106,17 @@ func (p MxPointArray) MarshalXML(encoder *xml.Encoder, start xml.StartElement) e
 	start.Name.Local = "Array"
 	start.Attr = []xml.Attr{{Name: xml.Name{Local: "as"}, Value: p.As}}
 	if err := encoder.EncodeToken(start); err != nil {
-		return err
+		return fmt.Errorf("start mxPoint array: %w", err)
 	}
-	for _, point := range p.Points {
+	for i, point := range p.Points {
 		if err := encoder.EncodeElement(point, xml.StartElement{Name: xml.Name{Local: "mxPoint"}}); err != nil {
-			return err
+			return fmt.Errorf("encode route point %d: %w", i, err)
 		}
 	}
-	return encoder.EncodeToken(start.End())
+	if err := encoder.EncodeToken(start.End()); err != nil {
+		return fmt.Errorf("end mxPoint array: %w", err)
+	}
+	return nil
 }
 
 // MarshalXML encodes the point as an mxPoint element.
@@ -112,5 +126,8 @@ func (p MxPoint) MarshalXML(encoder *xml.Encoder, start xml.StartElement) error 
 	if p.As != "" {
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: "as"}, Value: p.As})
 	}
-	return encoder.EncodeElement(struct{}{}, start)
+	if err := encoder.EncodeElement(struct{}{}, start); err != nil {
+		return fmt.Errorf("encode mxPoint: %w", err)
+	}
+	return nil
 }

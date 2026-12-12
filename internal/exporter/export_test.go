@@ -16,8 +16,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/c4rth/conf2md/internal/config"
 	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/flavor"
 	"github.com/c4rth/conf2md/internal/goconfluence"
 	"github.com/c4rth/conf2md/internal/mkdocs"
 )
@@ -36,9 +36,22 @@ func TestConvertContentPropagatesCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := convertContent(ctx, "<p>content</p>", config.MarkdownGFM, zerolog.Nop())
+	_, err := convertContent(ctx, "<p>content</p>", flavor.MarkdownGFM, zerolog.Nop())
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("convertContent() error = %v, want context.Canceled", err)
+	}
+}
+
+func TestConvertToMarkdownRejectsUnknownFlavorBeforeRemovingOutput(t *testing.T) {
+	output := &recordingOutputWriter{files: map[string][]byte{}, json: map[string]any{}}
+	options := ExportOptions{Page: "page.html", OutputDir: t.TempDir(), Markdown: "html", Local: true}
+
+	err := convertToMarkdown(t.Context(), options, nil, output)
+	if err == nil || !strings.Contains(err.Error(), `"html"`) {
+		t.Fatalf("convertToMarkdown() error = %v, want the unknown flavor", err)
+	}
+	if len(output.removed) != 0 || len(output.files) != 0 {
+		t.Errorf("removed %v and wrote %d files before rejecting the flavor", output.removed, len(output.files))
 	}
 }
 
@@ -51,7 +64,7 @@ func TestConvertLocalMarkdownExport(t *testing.T) {
 	options := ExportOptions{
 		Page:      inputPath,
 		OutputDir: outputDir,
-		Markdown:  config.MarkdownGFM,
+		Markdown:  flavor.MarkdownGFM,
 		Local:     true,
 	}
 
@@ -345,10 +358,27 @@ func TestCrawlConfluencePreservesParentAndChildMarkdown(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"component":"crawler"`, `"page_id":"parent"`, `"page_id":"child"`, `"depth":0`, `"depth":1`} {
-		if !strings.Contains(logs.String(), field) {
-			t.Errorf("crawler logs missing %s: %s", field, logs.String())
+	type pageEvent struct {
+		Message, Component, Title string
+		PageID                    string `json:"page_id"`
+		Depth                     int
+	}
+	var converted []pageEvent
+	for line := range bytes.Lines(logs.Bytes()) {
+		var event pageEvent
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatal(err)
 		}
+		if event.Message == "converting page" {
+			converted = append(converted, event)
+		}
+	}
+	wantEvents := []pageEvent{
+		{"converting page", "crawler", "Parent", "parent", 0},
+		{"converting page", "crawler", "Child", "child", 1},
+	}
+	if !reflect.DeepEqual(converted, wantEvents) {
+		t.Errorf("page conversion events = %+v, want %+v", converted, wantEvents)
 	}
 	for path, want := range map[string]string{
 		"docs/index.md": "Parent content",
@@ -829,7 +859,7 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 	options := ExportOptions{
 		Page:      "original-page",
 		OutputDir: "original-output",
-		Markdown:  config.MarkdownGFM,
+		Markdown:  flavor.MarkdownGFM,
 	}
 	crawler := newCrawlerWithDependencies(source, renderer, output, options)
 
@@ -846,8 +876,8 @@ func TestCrawlerCopiesRuntimeOptions(t *testing.T) {
 	if crawler.options.OutputDir != "original-output" {
 		t.Errorf("runtime output directory = %q, want original-output", crawler.options.OutputDir)
 	}
-	if crawler.options.Markdown != config.MarkdownGFM {
-		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.Markdown, config.MarkdownGFM)
+	if crawler.options.Markdown != flavor.MarkdownGFM {
+		t.Errorf("runtime Markdown flavor = %q, want %q", crawler.options.Markdown, flavor.MarkdownGFM)
 	}
 }
 
@@ -905,7 +935,7 @@ func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
 	}
 	options := ExportOptions{
 		OutputDir: "output",
-		Markdown:  config.MarkdownGFM,
+		Markdown:  flavor.MarkdownGFM,
 	}
 	crawler := newCrawlerWithDependencies(source, renderer, output, options)
 
@@ -920,8 +950,8 @@ func TestCrawlerUsesInjectedSourceRendererAndOutput(t *testing.T) {
 	if renderer.content != "<p>source content</p>" {
 		t.Errorf("rendered content = %q, want source content", renderer.content)
 	}
-	if renderer.flavor != config.MarkdownGFM {
-		t.Errorf("rendered flavor = %q, want %q", renderer.flavor, config.MarkdownGFM)
+	if renderer.flavor != flavor.MarkdownGFM {
+		t.Errorf("rendered flavor = %q, want %q", renderer.flavor, flavor.MarkdownGFM)
 	}
 	if got := string(output.files[filepath.Join("output", "docs", "index.md")]); got != "rendered" {
 		t.Errorf("output file = %q, want rendered", got)

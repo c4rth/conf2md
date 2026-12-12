@@ -190,12 +190,12 @@ func (a *API) GetContent(ctx context.Context, query ContentQuery) (*ContentSearc
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ep.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create content listing request: %w", err)
 	}
 
 	var search ContentSearch
 	if err := a.requestJSON(req, &search); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list Confluence content: %w", err)
 	}
 	return &search, nil
 }
@@ -229,18 +229,21 @@ func (a *API) CompleteChildContent(ctx context.Context, id, contentType string, 
 			}
 			next, err := url.Parse(current.Links.Next)
 			if err != nil {
-				return nil, fmt.Errorf("invalid child pagination link: %w", err)
+				return nil, fmt.Errorf("parse child pagination link for %s of %q: %w", contentType, id, err)
 			}
 			start, err := strconv.Atoi(next.Query().Get("start"))
-			if err != nil || start <= current.Start {
-				return nil, fmt.Errorf("invalid child pagination offset in %q", current.Links.Next)
+			if err != nil {
+				return nil, fmt.Errorf("parse child pagination offset for %s of %q: %w", contentType, id, err)
+			}
+			if start <= current.Start {
+				return nil, fmt.Errorf("invalid child pagination offset %d for %s of %q after %d", start, contentType, id, current.Start)
 			}
 			query.Start = start
 		}
 		ep.RawQuery = addContentQueryParams(query).Encode()
 		s, err := a.SendSearchRequest(ctx, ep, "GET")
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list child %s of %q at offset %d: %w", contentType, id, query.Start, err)
 		}
 		// Some servers omit start from their response, even on a later page.
 		s.Start = query.Start

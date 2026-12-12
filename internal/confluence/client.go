@@ -20,6 +20,16 @@ import (
 // DefaultTimeout bounds each Confluence HTTP request.
 const DefaultTimeout = goconfluence.DefaultTimeout
 
+// PageNotFoundError reports that no page has the given title in the space.
+type PageNotFoundError struct {
+	Space string
+	Title string
+}
+
+func (e *PageNotFoundError) Error() string {
+	return fmt.Sprintf("no page found with title %q in space %q", e.Title, e.Space)
+}
+
 // APIOptions contains the connection settings needed to create a Confluence API client.
 type APIOptions struct {
 	BaseURL     string
@@ -131,6 +141,7 @@ func childPagePosition(child goconfluence.Results) (int64, bool) {
 }
 
 // getPageID resolves a page ID from a space key and page title.
+// A missing page is reported with *PageNotFoundError.
 func (s *Source) getPageID(ctx context.Context, spaceKey string, pageTitle string) (string, error) {
 	spaceKey = strings.Trim(spaceKey, `'"`)
 	pageTitle = strings.Trim(pageTitle, `'"`)
@@ -139,10 +150,10 @@ func (s *Source) getPageID(ctx context.Context, spaceKey string, pageTitle strin
 		Title:    pageTitle,
 	})
 	if err != nil {
-		return "", fmt.Errorf("searching page ID: %w", err)
+		return "", fmt.Errorf("search for page ID: %w", err)
 	}
 	if len(results.Results) == 0 {
-		return "", fmt.Errorf("no page found with title '%s' in space '%s'", pageTitle, spaceKey)
+		return "", &PageNotFoundError{Space: spaceKey, Title: pageTitle}
 	}
 	if len(results.Results) > 1 {
 		logger := s.api.Logger()

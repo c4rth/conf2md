@@ -29,13 +29,14 @@ func NewSource(options APIOptions) (*Source, error) {
 	api.SetTimeout(options.Timeout)
 	if options.Concurrency > 0 {
 		if err := api.SetMaxIdleConnsPerHost(options.Concurrency); err != nil {
-			return nil, fmt.Errorf("configuring HTTP connection pool: %w", err)
+			return nil, fmt.Errorf("configure HTTP connection pool: %w", err)
 		}
 	}
 	return &Source{api: api}, nil
 }
 
 // ResolvePageID resolves a page ID from a space key and page title.
+// A missing page is reported with *PageNotFoundError.
 func (s *Source) ResolvePageID(ctx context.Context, space, pageTitle string) (string, error) {
 	if space == "" {
 		return pageTitle, nil

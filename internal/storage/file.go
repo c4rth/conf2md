@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -153,11 +154,11 @@ func (FileSystem) RemoveDir(basePath, dirName string) error {
 func writeFileAtomic(filePath string, write func(io.Writer) error, preserveMode bool) error {
 	dir := filepath.Dir(filePath)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return err
+		return fmt.Errorf("create parent directory for %q: %w", filePath, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".download-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("create temporary file for %q: %w", filePath, err)
 	}
 	committed := false
 	defer func() {
@@ -167,10 +168,10 @@ func writeFileAtomic(filePath string, write func(io.Writer) error, preserveMode 
 		}
 	}()
 	if err := write(tmp); err != nil {
-		return err
+		return fmt.Errorf("write %q: %w", filePath, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return fmt.Errorf("close temporary file for %q: %w", filePath, err)
 	}
 	destinationWriteMu.Lock()
 	defer destinationWriteMu.Unlock()
@@ -182,16 +183,16 @@ func writeFileAtomic(filePath string, write func(io.Writer) error, preserveMode 
 		case err == nil:
 			mode = info.Mode().Perm()
 		case !errors.Is(err, os.ErrNotExist):
-			return err
+			return fmt.Errorf("inspect permissions of %q: %w", filePath, err)
 		}
 	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
+		return fmt.Errorf("set permissions for %q: %w", filePath, err)
 	}
 	// Parallel pages can reference the same attachment destination. On Windows,
 	// simultaneous replacement (or a buffered writer's open handle) prevents rename.
 	if err := os.Rename(tmp.Name(), filePath); err != nil {
-		return err
+		return fmt.Errorf("replace %q: %w", filePath, err)
 	}
 	committed = true
 	return nil
@@ -203,12 +204,18 @@ func WriteJSONFile(filePath string, value any) error {
 		encoder := json.NewEncoder(w)
 		encoder.SetIndent("", "  ")
 		encoder.SetEscapeHTML(false)
-		return encoder.Encode(value)
+		if err := encoder.Encode(value); err != nil {
+			return fmt.Errorf("encode JSON: %w", err)
+		}
+		return nil
 	})
 }
 
 // RemoveDir removes dirName below basePath.
 func RemoveDir(basePath string, dirName string) error {
 	dirPath := filepath.Join(basePath, dirName)
-	return os.RemoveAll(dirPath)
+	if err := os.RemoveAll(dirPath); err != nil {
+		return fmt.Errorf("remove directory %q: %w", dirPath, err)
+	}
+	return nil
 }

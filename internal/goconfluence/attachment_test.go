@@ -3,6 +3,7 @@ package goconfluence
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,8 +31,10 @@ func TestGetAttachmentToStreamsBodyAndReportsErrors(t *testing.T) {
 	}
 
 	out.Reset()
-	if _, err := api.GetAttachmentTo(context.Background(), "/missing", &out); err == nil || out.Len() != 0 {
-		t.Errorf("GetAttachmentTo() on 404 error = %v, wrote %d bytes; want an error and no output", err, out.Len())
+	_, err = api.GetAttachmentTo(context.Background(), "/missing", &out)
+	if apiErr, ok := errors.AsType[*APIError](err); !ok || apiErr.StatusCode != http.StatusNotFound ||
+		!strings.Contains(err.Error(), `download attachment "/missing"`) || out.Len() != 0 {
+		t.Errorf("GetAttachmentTo() error = %v, wrote %d bytes; want attachment path, wrapped 404 and no output", err, out.Len())
 	}
 }
 

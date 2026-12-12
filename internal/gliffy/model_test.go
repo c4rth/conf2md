@@ -2,6 +2,8 @@ package gliffy
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -49,8 +51,9 @@ func TestInvalidResourceIdentifiers(t *testing.T) {
 				t.Error("invalid resource ID should fail decoding")
 			}
 			var svg SVG
-			if err := json.Unmarshal([]byte(`{"embeddedResourceId":`+raw+`}`), &svg); err == nil {
-				t.Error("invalid SVG reference should fail decoding")
+			err := json.Unmarshal([]byte(`{"embeddedResourceId":`+raw+`}`), &svg)
+			if _, ok := errors.AsType[*json.UnmarshalTypeError](err); !ok || !strings.Contains(err.Error(), "SVG embeddedResourceId") {
+				t.Errorf("invalid SVG reference error = %v, want field context and a wrapped JSON type error", err)
 			}
 		})
 	}

@@ -3,6 +3,7 @@ package confluence
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,24 @@ func TestNewSourceSizesConnectionPoolForWorkers(t *testing.T) {
 				t.Error("dialer and bounded TLS handshake must be configured")
 			}
 		})
+	}
+}
+
+func TestMissingPageQuotesTitleAndSpace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"results":[]}`)
+	}))
+	defer server.Close()
+	source, err := NewSource(APIOptions{BaseURL: server.URL, HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = source.ResolvePageID(t.Context(), " \t", "")
+	if want := `no page found with title "" in space " \t"`; err == nil || err.Error() != want {
+		t.Errorf("ResolvePageID() error = %v, want %s", err, want)
+	}
+	if notFound, ok := errors.AsType[*PageNotFoundError](err); !ok || notFound.Space != " \t" || notFound.Title != "" {
+		t.Errorf("ResolvePageID() error = %#v, want *PageNotFoundError for the space and title", err)
 	}
 }
 

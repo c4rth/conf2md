@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/flavor"
 	"github.com/c4rth/conf2md/internal/goconfluence"
 	"github.com/c4rth/conf2md/internal/tableplugin"
 )
@@ -51,13 +52,17 @@ func renderConfluencePage(ctx context.Context, page *goconfluence.Content, optio
 	if err := ctx.Err(); err != nil {
 		return RenderResult{}, err
 	}
-	plugin := confluenceplugin.New(options.flavorName,
+	markdownFlavor, err := flavor.Parse(options.flavorName)
+	if err != nil {
+		return RenderResult{}, err
+	}
+	plugin := confluenceplugin.New(markdownFlavor,
 		confluenceplugin.WithLogger(options.logger),
 		confluenceplugin.WithRemoteMacros(options.resolver, page, options.defaultSpace))
 	conv := newConfluenceConverter(plugin, options.logger)
 	doc, err := confluenceplugin.ParseStorage(page.Body.Storage.Value)
 	if err != nil {
-		return RenderResult{}, fmt.Errorf("parsing HTML: %w", err)
+		return RenderResult{}, fmt.Errorf("parse HTML: %w", err)
 	}
 	// Scan before converting so the references come from the untouched tree.
 	gliffy := map[string][]confluenceplugin.GliffyReference{
@@ -65,14 +70,18 @@ func renderConfluencePage(ctx context.Context, page *goconfluence.Content, optio
 	}
 	markdown, err := conv.ConvertNode(doc, converter.WithContext(ctx))
 	if err != nil {
-		return RenderResult{}, fmt.Errorf("converting HTML to Markdown: %w", err)
+		return RenderResult{}, fmt.Errorf("convert HTML to Markdown: %w", err)
 	}
 	if err := plugin.Err(); err != nil {
-		return RenderResult{}, fmt.Errorf("rendering Confluence macro: %w", err)
+		return RenderResult{}, fmt.Errorf("render Confluence macro: %w", err)
 	}
 	referenced := plugin.ReferencedPages()
 	for _, included := range referenced {
-		gliffy[included.ID] = options.resolver.GliffyReferences(included)
+		references, err := options.resolver.GliffyReferences(included)
+		if err != nil {
+			return RenderResult{}, fmt.Errorf("scan Gliffy references of included page: %w", err)
+		}
+		gliffy[included.ID] = references
 	}
 	return RenderResult{Markdown: markdown, ReferencedPages: referenced, GliffyReferences: gliffy}, nil
 }

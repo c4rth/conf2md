@@ -79,7 +79,7 @@ func (c *crawler) retrievePageID(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	c.logger.Info().Str("page_id", pageID).Msgf("found page ID for title '%s' in space '%s'", c.options.Page, c.options.Space)
+	c.logger.Info().Str("page_id", pageID).Str("title", pageTitle).Str("space", c.options.Space).Msg("found page ID")
 	return pageID, nil
 }
 
@@ -147,7 +147,7 @@ func (c *crawler) crawlConfluence(ctx context.Context, request pageRequest) erro
 	if c.options.ExportChildren {
 		err := failures.tolerate(ctx, c.downloadChildren(ctx, request.level, page.outputDir, page.mkDoc, page.content))
 		if err != nil {
-			return fmt.Errorf("downloading child pages for page '%s': %w", page.content.Title, err)
+			return fmt.Errorf("download child pages for page %q: %w", page.content.Title, err)
 		}
 	}
 	return failures.err()
@@ -163,7 +163,7 @@ func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures 
 	if c.options.DumpJSON {
 		jsonFile := filepath.Join(c.options.OutputDir, "json", request.pageID+".json")
 		if err := c.output.WriteJSONFile(jsonFile, content); err != nil {
-			c.logger.Error().Err(err).Msgf("failed to write page '%s' JSON to '%s'", request.pageID, jsonFile)
+			c.logger.Error().Err(err).Str("page_id", request.pageID).Str("file", jsonFile).Msg("failed to write page JSON")
 		}
 
 	}
@@ -172,8 +172,8 @@ func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures 
 		children = content.Children.Page
 	}
 	outputDir, filename := pageOutputLocation(content, children, request.level, request.outputDir, request.pageName)
-	c.logger.Info().Str("page_id", content.ID).Int("depth", request.level).Msgf("converting page %s", content.Title)
-	c.logger.Debug().Msgf("source for page %s:\n%s", content.Title, content.Body.Storage.Value)
+	c.logger.Info().Str("page_id", content.ID).Int("depth", request.level).Str("title", content.Title).Msg("converting page")
+	c.logger.Debug().Str("title", content.Title).Str("source", content.Body.Storage.Value).Msg("page source")
 	childMkDoc, rendered, err := c.pages.convertAndWritePage(ctx, content, outputDir, filename, request.mkDoc)
 	if err != nil {
 		return exportedPage{}, err
@@ -186,7 +186,7 @@ func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures 
 	for _, attachmentPage := range append([]*goconfluence.Content{content}, rendered.ReferencedPages...) {
 		err := failures.tolerate(ctx, c.attachments.downloadAttachments(ctx, outputDir, attachmentPage, rendered.GliffyReferences[attachmentPage.ID]))
 		if err != nil {
-			return page, fmt.Errorf("downloading attachments for page '%s': %w", attachmentPage.Title, err)
+			return page, fmt.Errorf("download attachments for page %q: %w", attachmentPage.Title, err)
 		}
 	}
 	// Only page metadata is needed for recursive child exports.
@@ -195,7 +195,7 @@ func (c *crawler) exportPage(ctx context.Context, request pageRequest, failures 
 }
 
 func (c *crawler) downloadChildren(ctx context.Context, level int, outputDir string, mkDoc *mkdocs.Node, content *goconfluence.Content) error {
-	c.logger.Info().Str("page_id", content.ID).Msgf("checking child pages for page: %s", content.Title)
+	c.logger.Info().Str("page_id", content.ID).Str("title", content.Title).Msg("checking child pages")
 	if content.Children == nil {
 		return nil
 	}
@@ -220,7 +220,7 @@ func (c *crawler) downloadChildren(ctx context.Context, level int, outputDir str
 
 	crawl := func(ctx context.Context, i int) error {
 		child := children.Results[i]
-		c.logger.Info().Str("page_id", child.ID).Msgf("found child page: %s", child.Title)
+		c.logger.Info().Str("page_id", child.ID).Str("title", child.Title).Msg("found child page")
 		return c.crawlConfluence(ctx, pageRequest{
 			level:     level + 1,
 			outputDir: outputDir,
@@ -234,7 +234,7 @@ func (c *crawler) downloadChildren(ctx context.Context, level int, outputDir str
 	if c.slots == nil || len(children.Results) < 2 {
 		for i, child := range children.Results {
 			if err := failures.tolerate(ctx, crawl(ctx, i)); err != nil {
-				return fmt.Errorf("crawling child page '%s': %w", child.Title, err)
+				return fmt.Errorf("crawl child page %q: %w", child.Title, err)
 			}
 		}
 		return failures.err()
@@ -265,7 +265,7 @@ func (c *crawler) downloadChildren(ctx context.Context, level int, outputDir str
 			continue
 		}
 		if err := failures.tolerate(ctx, err); err != nil {
-			return fmt.Errorf("crawling child page '%s': %w", children.Results[i].Title, err)
+			return fmt.Errorf("crawl child page %q: %w", children.Results[i].Title, err)
 		}
 	}
 	return failures.err()

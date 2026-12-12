@@ -3,6 +3,7 @@ package confluenceplugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ const (
 	detailsSummaryPageSize     = 100
 )
 
+var errDetailsSummaryRequiresConnection = errors.New("detailssummary macro requires a Confluence connection")
+
 type detailSummaryOptions struct {
 	cql         string
 	id          string
@@ -30,7 +33,7 @@ type detailSummaryOptions struct {
 
 func (r *Resolver) detailsSummary(ctx context.Context, macro *html.Node, space string) (*html.Node, []*goconfluence.Content, error) {
 	if r.source == nil {
-		return nil, nil, fmt.Errorf("detailssummary macro requires a Confluence connection")
+		return nil, nil, errDetailsSummaryRequiresConnection
 	}
 	options, err := parseDetailsSummaryOptions(macro)
 	if err != nil {
@@ -53,7 +56,7 @@ func parseDetailsSummaryOptions(macro *html.Node) (detailSummaryOptions, error) 
 		cql = `label = "` + label + `"`
 	}
 	if cql == "" {
-		return detailSummaryOptions{}, fmt.Errorf("detailssummary macro does not specify a CQL query or label")
+		return detailSummaryOptions{}, errors.New("detailssummary macro does not specify a CQL query or label")
 	}
 
 	options := detailSummaryOptions{
@@ -142,7 +145,7 @@ func (r *Resolver) reportRows(ctx context.Context, options detailSummaryOptions,
 			SpaceKey string `json:"spaceKey"`
 		}{SpaceKey: spaceKey})
 		if err != nil {
-			return nil, nil, fmt.Errorf("encoding detailssummary CQL context: %w", err)
+			return nil, nil, fmt.Errorf("encode detailssummary CQL context: %w", err)
 		}
 		cqlContext = string(contextJSON)
 	}
@@ -159,7 +162,7 @@ func (r *Resolver) reportRows(ctx context.Context, options detailSummaryOptions,
 			Expand:     []string{"body.storage"},
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("searching detailssummary pages: %w", err)
+			return nil, nil, fmt.Errorf("search detailssummary pages: %w", err)
 		}
 		if results == nil || len(results.Results) == 0 {
 			break
@@ -187,7 +190,7 @@ func (r *Resolver) reportRows(ctx context.Context, options detailSummaryOptions,
 			}
 			properties, columns, found, err := extractPageProperties(page.Body.Storage.Value, options.id)
 			if err != nil {
-				return nil, nil, fmt.Errorf("reading Page Properties on %q: %w", page.Title, err)
+				return nil, nil, fmt.Errorf("read Page Properties on %q: %w", page.Title, err)
 			}
 			if found {
 				rows = append(rows, pagePropertiesReportRow{page: &page, values: properties, columns: columns})

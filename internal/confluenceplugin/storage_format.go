@@ -22,7 +22,7 @@ func innerHTML(node *html.Node) (string, error) {
 	var output strings.Builder
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
 		if err := html.Render(&output, child); err != nil {
-			return "", fmt.Errorf("serializing Confluence content: %w", err)
+			return "", fmt.Errorf("serialize Confluence content: %w", err)
 		}
 	}
 	return output.String(), nil

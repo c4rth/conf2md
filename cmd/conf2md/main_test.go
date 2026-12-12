@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +27,7 @@ func TestExitCode(t *testing.T) {
 	}{
 		{"success", nil, 0},
 		{"failure", errors.New("boom"), exitFailure},
-		{"usage", asUsageError(errors.New("page is required")), exitUsage},
+		{"usage", asUsageError(errors.New("url is required")), exitUsage},
 		{"partial", partial, exitPartial},
 	}
 	for _, tt := range tests {
@@ -53,7 +57,10 @@ func TestUsageErrorsReturnUsageExitCodeWithoutPrintingHelp(t *testing.T) {
 		want string
 	}{
 		{name: "unknown flag", args: []string{"--unknown"}, want: "unknown flag"},
-		{name: "missing page", args: []string{"--local", "--page", ""}, want: "page is required"},
+		{name: "missing URL", args: []string{"--url", ""}, want: "url is required"},
+		{name: "base URL only", args: []string{"--url", "https://wiki.example.org"}, want: "/spaces/<space>/pages/"},
+		{name: "removed space flag", args: []string{"--space", "DOCS"}, want: "unknown flag"},
+		{name: "removed page flag", args: []string{"--page", "123"}, want: "unknown flag"},
 		{name: "unknown command", args: []string{"unknown"}, want: "unknown command"},
 	}
 
@@ -114,21 +121,76 @@ func TestHelpShowsFlagDefaultsOnce(t *testing.T) {
 	}
 }
 
-func TestResolveArgsTrimsTrailingSlashesFromURL(t *testing.T) {
-	settings := viper.New()
-	settings.Set("url", "https://confluence.example.com/wiki///")
-
-	if got, want := resolveArgs(settings).ConfluenceURL, "https://confluence.example.com/wiki"; got != want {
-		t.Errorf("ConfluenceURL = %q, want %q", got, want)
+func TestURLFlagExportsPageByID(t *testing.T) {
+	t.Chdir(t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wiki/rest/api/content/12345" {
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"id":"12345","title":"Page","body":{"storage":{"value":"<p>From page 12345</p>"}},"children":{"attachment":{"results":[]}}}`)
+	}))
+	defer server.Close()
+	t.Setenv("CONF2MD_URL", "https://wiki.example.org")
+	t.Setenv("CONF2MD_TOKEN", "")
+	logger := zerolog.Nop()
+	command := newRootCommand(&logger)
+	output := t.TempDir()
+	command.SetArgs([]string{"-u", server.URL + "/wiki/spaces/DOCS/pages/12345/Getting+Started", "--output", output})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(output, "docs", "index.md"))
+	if err != nil || string(data) != "From page 12345" {
+		t.Errorf("exported Markdown = %q, %v", data, err)
 	}
 }
 
-func TestResolveArgsReadsAPIEndpoint(t *testing.T) {
+func TestCloudEndpointUsesSpaceAndPageFromURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ex/confluence/tenant-id/wiki/rest/api/content/12345" {
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"id":"12345","title":"Page","space":{"key":"DOCS"},"body":{"storage":{"value":"<p>From Cloud</p>"}},"children":{"attachment":{"results":[]}}}`)
+	}))
+	defer server.Close()
+
+	logger := zerolog.Nop()
+	command := newRootCommand(&logger)
+	output := t.TempDir()
+	command.SetArgs([]string{
+		"--cloud", server.URL + "/ex/confluence/tenant-id",
+		"--url", "https://example.atlassian.net/wiki/spaces/DOCS/pages/12345/Getting+Started",
+		"--output", output,
+	})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(output, "docs", "index.md"))
+	if err != nil || string(data) != "From Cloud" {
+		t.Errorf("exported Markdown = %q, %v", data, err)
+	}
+}
+
+func TestResolveSettingsReadsAPIEndpoint(t *testing.T) {
 	settings := viper.New()
 	settings.Set("api", "/custom/rest/api")
 
-	if got, want := resolveArgs(settings).ConfluenceAPI, "/custom/rest/api"; got != want {
+	if got, want := resolveSettings(settings).ConfluenceAPI, "/custom/rest/api"; got != want {
 		t.Errorf("ConfluenceAPI = %q, want %q", got, want)
+	}
+}
+
+func TestResolveSettingsReadsCloudEndpoint(t *testing.T) {
+	settings := viper.New()
+	settings.Set("cloud", "https://api.atlassian.com/ex/confluence/tenant-id")
+
+	if got, want := resolveSettings(settings).Cloud, "https://api.atlassian.com/ex/confluence/tenant-id"; got != want {
+		t.Errorf("Cloud = %q, want %q", got, want)
 	}
 }
 
@@ -160,21 +222,34 @@ func TestLogLevelAndDumpJSONFlagsAreIndependent(t *testing.T) {
 	}
 }
 
-func TestResolveArgsReadsLogLevelAndDumpJSON(t *testing.T) {
+func TestResolveSettingsReadsLogLevelAndDumpJSON(t *testing.T) {
 	settings := viper.New()
 	settings.Set("log-level", "warn")
 	settings.Set("dump-json", true)
 
-	args := resolveArgs(settings)
-	if args.LogLevel != "warn" || !args.DumpJSON {
-		t.Errorf("resolveArgs() log level/dump JSON = %q/%t, want warn/true", args.LogLevel, args.DumpJSON)
+	got := resolveSettings(settings)
+	if got.LogLevel != "warn" || !got.DumpJSON {
+		t.Errorf("resolveSettings() log level/dump JSON = %q/%t, want warn/true", got.LogLevel, got.DumpJSON)
+	}
+}
+
+func TestUnknownMarkdownFlavorFromEnvironmentIsUsageError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("CONF2MD_MARKDOWN", " HTML ")
+	logger := zerolog.Nop()
+	command := newRootCommand(&logger)
+	command.SetArgs([]string{"--local", "--url", "page.html"})
+
+	err := command.Execute()
+	if got := exitCode(err); got != exitUsage || err == nil || !strings.Contains(err.Error(), `got "html"`) {
+		t.Errorf("Execute() = %v (exit %d), want a usage error for the normalized flavor", err, got)
 	}
 }
 
 func TestInvalidLogLevelIsUsageError(t *testing.T) {
 	logger := zerolog.Nop()
 	command := newRootCommand(&logger)
-	command.SetArgs([]string{"--local", "--page", "", "--log-level", "verbose"})
+	command.SetArgs([]string{"--local", "--url", "page.html", "--log-level", "verbose"})
 
 	err := command.Execute()
 	if err == nil {

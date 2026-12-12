@@ -1,6 +1,7 @@
 package confluenceplugin
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
@@ -17,7 +18,7 @@ func (cp *Plugin) renderRemoteMacroBody(ctx converter.Context, w converter.Write
 
 func (cp *Plugin) renderMacroInclude(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	if cp.resolver == nil {
-		cp.err = fmt.Errorf("include and excerpt-include macros require a Confluence connection")
+		cp.err = errors.New("include and excerpt-include macros require a Confluence connection")
 		return converter.RenderSuccess
 	}
 	if cp.depth >= maxRemoteMacroDepth {
@@ -47,7 +48,7 @@ func (cp *Plugin) renderMacroInclude(ctx converter.Context, w converter.Writer, 
 
 func (cp *Plugin) renderMacroDetailsSummary(ctx converter.Context, w converter.Writer, node *html.Node) converter.RenderStatus {
 	if cp.resolver == nil {
-		cp.err = fmt.Errorf("detailssummary macro requires a Confluence connection")
+		cp.err = errDetailsSummaryRequiresConnection
 		return converter.RenderSuccess
 	}
 	if cp.depth >= maxRemoteMacroDepth {

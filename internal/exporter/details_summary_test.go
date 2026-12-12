@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/c4rth/conf2md/internal/config"
 	"github.com/c4rth/conf2md/internal/confluenceplugin"
+	"github.com/c4rth/conf2md/internal/flavor"
 	"github.com/c4rth/conf2md/internal/goconfluence"
 	"github.com/c4rth/conf2md/internal/mkdocs"
 )
@@ -60,7 +60,7 @@ func TestCrawlerRendersPagePropertiesReport(t *testing.T) {
 		}},
 	}
 	output := &recordingOutputWriter{files: make(map[string][]byte), json: make(map[string]any)}
-	options := ExportOptions{OutputDir: t.TempDir(), Markdown: config.MarkdownGFM}
+	options := ExportOptions{OutputDir: t.TempDir(), Markdown: flavor.MarkdownGFM}
 	crawler := newCrawlerWithDependencies(source, markdownRenderer{resolver: confluenceplugin.NewResolver(source)}, output, options)
 
 	if err := crawler.crawlConfluence(context.Background(), pageRequest{
@@ -117,7 +117,7 @@ func TestDetailsSummaryFetchesBodiesOnlyThroughSearch(t *testing.T) {
 	source := newTestConfluenceSource(t, server)
 	root := testPage("root", "DOCS", `<ac:structured-macro ac:name="detailssummary">
 		<ac:parameter ac:name="cql">type = page</ac:parameter></ac:structured-macro>`)
-	result, err := renderTestConfluencePage(t.Context(), root, config.MarkdownGFM,
+	result, err := renderTestConfluencePage(t.Context(), root, flavor.MarkdownGFM,
 		confluenceplugin.NewResolver(source), "")
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestDetailsSummaryUsesConfiguredHeadings(t *testing.T) {
 	}
 	source.search.Results[0].Body = &source.pages["pattern"].Body
 	source.search.Results[0].Title = source.pages["pattern"].Title
-	result, err := renderTestConfluencePage(context.Background(), root, config.MarkdownGFM, confluenceplugin.NewResolver(source), "")
+	result, err := renderTestConfluencePage(context.Background(), root, flavor.MarkdownGFM, confluenceplugin.NewResolver(source), "")
 	if err != nil {
 		t.Fatal(err)
 	}

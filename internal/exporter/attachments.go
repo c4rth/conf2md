@@ -115,7 +115,7 @@ type attachmentJob struct {
 
 // downloadAttachments downloads the attachments of content plus the Gliffy diagrams it embeds from other pages.
 func (e *attachmentExporter) downloadAttachments(ctx context.Context, outputDir string, content *goconfluence.Content, gliffy []confluenceplugin.GliffyReference) error {
-	e.logger.Info().Str("page_id", content.ID).Msgf("checking attachments for page: %s", content.Title)
+	e.logger.Info().Str("page_id", content.ID).Str("title", content.Title).Msg("checking page attachments")
 	var failures failureCollector
 	var jobs []attachmentJob
 	jobs, err := e.pageAttachmentJobs(ctx, content, jobs, &failures)
@@ -140,7 +140,7 @@ func (e *attachmentExporter) pageAttachmentJobs(ctx context.Context, content *go
 	}
 	attachments, err := e.source.GetAttachments(ctx, content.ID, expanded)
 	if err != nil {
-		return jobs, failures.add(ctx, fmt.Errorf("fetching attachments for page: %w", err))
+		return jobs, failures.add(ctx, fmt.Errorf("fetch attachments for page: %w", err))
 	}
 	for _, attachment := range attachments.Results {
 		jobs = append(jobs, attachmentJob{attachment: attachment, pageID: content.ID})
@@ -157,7 +157,7 @@ func (e *attachmentExporter) gliffyReferenceJobs(ctx context.Context, references
 			var err error
 			pageAttachments, err = e.source.GetAttachments(ctx, reference.PageID, nil)
 			if err != nil {
-				err = failures.add(ctx, fmt.Errorf("fetching attachments for referenced page %s: %w", reference.PageID, err))
+				err = failures.add(ctx, fmt.Errorf("fetch attachments for referenced page %s: %w", reference.PageID, err))
 				if err != nil {
 					return jobs, err
 				}
@@ -174,7 +174,10 @@ func (e *attachmentExporter) gliffyReferenceJobs(ctx context.Context, references
 			}
 		}
 		if !foundAttachment {
-			failures.errs = append(failures.errs, fmt.Errorf("referenced Gliffy attachment %q not found on page %s", reference.Name, reference.PageID))
+			missing := fmt.Errorf("referenced Gliffy attachment %q not found on page %s", reference.Name, reference.PageID)
+			if err := failures.add(ctx, missing); err != nil {
+				return jobs, err
+			}
 		}
 	}
 	return jobs, nil
@@ -245,7 +248,8 @@ func (e *attachmentExporter) downloadAttachment(ctx context.Context, outputDir s
 	if attachment.Metadata != nil {
 		mediaType = attachment.Metadata.MediaType
 	}
-	e.logger.Info().Str("attachment_id", attachment.ID).Msgf("downloading attachment: '%s' type: %s for page: %s", attachment.Title, mediaType, pageID)
+	e.logger.Info().Str("attachment_id", attachment.ID).Str("page_id", pageID).
+		Str("title", attachment.Title).Str("media_type", mediaType).Msg("downloading attachment")
 	if attachment.Links == nil || attachment.Links.Download == "" {
 		return fmt.Errorf("attachment %q on page %s has no download link", attachment.Title, pageID)
 	}
@@ -256,17 +260,17 @@ func (e *attachmentExporter) downloadAttachment(ctx context.Context, outputDir s
 			return streamer.GetAttachmentTo(ctx, attachment.Links.Download, w)
 		})
 		if err != nil {
-			return fmt.Errorf("downloading attachment %q from page %s to %s: %w", attachment.Title, pageID, filePath, err)
+			return fmt.Errorf("download attachment %q from page %s to %s: %w", attachment.Title, pageID, filePath, err)
 		}
 		return nil
 	}
 
 	attachmentContent, err := e.source.GetAttachment(ctx, attachment.Links.Download)
 	if err != nil {
-		return fmt.Errorf("fetching attachment %q from page %s: %w", attachment.Title, pageID, err)
+		return fmt.Errorf("fetch attachment %q from page %s: %w", attachment.Title, pageID, err)
 	}
 	if err := e.output.WriteFile(filePath, attachmentContent); err != nil {
-		return fmt.Errorf("writing attachment %q to %s: %w", attachment.Title, filePath, err)
+		return fmt.Errorf("write attachment %q to %s: %w", attachment.Title, filePath, err)
 	}
 	if mediaType == gliffyMediaType {
 		return e.convertGliffyAttachment(outputDir, attachment, attachmentContent)
@@ -275,17 +279,17 @@ func (e *attachmentExporter) downloadAttachment(ctx context.Context, outputDir s
 }
 
 func (e *attachmentExporter) convertGliffyAttachment(outputDir string, attachment goconfluence.Results, content []byte) error {
-	e.logger.Info().Msgf("found Gliffy diagram: '%s'", attachment.Title)
+	e.logger.Info().Str("title", attachment.Title).Msg("found Gliffy diagram")
 	drawio, err := gliffy.Convert(content)
 	if err != nil {
-		return fmt.Errorf("converting Gliffy attachment %q: %w", attachment.Title, err)
+		return fmt.Errorf("convert Gliffy attachment %q: %w", attachment.Title, err)
 	}
 	for _, warning := range drawio.Warnings {
 		e.logger.Warn().Str("attachment", attachment.Title).Str("warning", warning).Msg("gliffy conversion warning")
 	}
 	filePath := filepath.Join(e.options.OutputDir, outputDir, "attachments", storage.SanitizeFilename(attachment.Title)+".drawio")
 	if err := e.output.WriteFile(filePath, drawio.XML); err != nil {
-		return fmt.Errorf("writing Draw.io attachment %q to %s: %w", attachment.Title, filePath, err)
+		return fmt.Errorf("write Draw.io attachment %q to %s: %w", attachment.Title, filePath, err)
 	}
 	return nil
 }

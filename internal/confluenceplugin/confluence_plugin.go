@@ -53,11 +53,10 @@ func WithRemoteMacros(resolver *Resolver, page *goconfluence.Content, defaultSpa
 	}
 }
 
-// New returns the plugin rendering Confluence nodes for the given
-// Markdown flavor ("gfm" or, by default, "pymdownx").
-func New(flavorName string, options ...Option) *Plugin {
+// New returns the plugin rendering Confluence nodes in the given Markdown flavor.
+func New(f flavor.Flavor, options ...Option) *Plugin {
 	cp := &Plugin{
-		flavor: flavor.New(flavorName),
+		flavor: f,
 		active: make(map[string]bool), referenced: make(map[string]bool),
 	}
 	for _, option := range options {
